@@ -1,0 +1,77 @@
+"""Application entry point; run with python3 -m app.main or bash analyze.sh."""
+import argparse
+import csv
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from parsing.parser import parse_transfers, write_transfers
+from parsing.validator import UNITS
+from grouping.config import Config
+from grouping.window import write_windows
+from .reporter import read_tsv, build_report
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def run_script(name, arguments, output):
+    with open(output, "w", encoding="utf-8", newline="") as stream:
+        result = subprocess.run(["bash", str(ROOT / "engine" / name), *map(str, arguments)],
+                                stdout=stream, stderr=subprocess.PIPE, text=True, check=False)
+    if result.returncode:
+        raise RuntimeError(f"{name} failed ({result.returncode}): {result.stderr.strip()}")
+
+
+def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None):
+    records, stats = parse_transfers(input_path, delimiter, size_unit)
+    with tempfile.TemporaryDirectory(prefix="transfer-analysis-") as directory:
+        work = Path(directory)
+        transfers = work / "transfers.tsv"
+        windows = work / "windows.tsv"
+        baseline = work / "baseline.tsv"
+        suspicious = work / "suspicious.tsv"
+        incidents = work / "incidents.tsv"
+        write_transfers(records, transfers)
+        write_windows(records, windows, config.window_seconds)
+        run_script("baseline.sh", [transfers], baseline)
+        run_script("detector.sh", [transfers, windows, config.large_bytes, config.repeated_bytes, config.min_count], suspicious)
+        run_script("incidents.sh", [suspicious, config.merge_gap_seconds], incidents)
+        report = build_report(input_path, stats, config, read_tsv(baseline), read_tsv(suspicious), read_tsv(incidents))
+        if output_dir is not None:
+            output_dir = Path(output_dir)
+            output_dir.mkdir(parents=True, exist_ok=True)
+            # Never overwrite the raw input, even if it uses a canonical filename.
+            if any((output_dir / name).resolve() == Path(input_path).resolve() for name in ("transfers.tsv", "windows.tsv", "baseline.tsv", "suspicious.tsv", "incidents.tsv", "report.txt")):
+                raise ValueError("Output directory would overwrite the input file")
+            for file in (transfers, windows, baseline, suspicious, incidents):
+                shutil.copyfile(file, output_dir / file.name)
+            (output_dir / "report.txt").write_text(report, encoding="utf-8")
+        return report
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Analyze transfer records in CSV/TSV files")
+    parser.add_argument("input", type=Path)
+    parser.add_argument("--large-bytes", type=int, default=1_000_000_000)
+    parser.add_argument("--repeated-bytes", type=int, default=30_000_000)
+    parser.add_argument("--min-count", type=int, default=3)
+    parser.add_argument("--window-seconds", type=int, default=600)
+    parser.add_argument("--merge-gap-seconds", type=int, default=600)
+    parser.add_argument("--delimiter", choices=["csv", "tsv"], help="Override automatic delimiter detection")
+    parser.add_argument("--size-unit", type=str.upper, choices=sorted(UNITS), help="Unit for unlabeled numeric sizes")
+    parser.add_argument("--output-dir", type=Path, help="Save all intermediate TSVs and report (may contain private data)")
+    args = parser.parse_args(argv)
+    try:
+        config = Config(args.large_bytes, args.repeated_bytes, args.min_count, args.window_seconds, args.merge_gap_seconds)
+        report = analyze(args.input, config, {"csv": ",", "tsv": "\t", None: None}[args.delimiter], args.size_unit, args.output_dir)
+    except (OSError, ValueError, RuntimeError, csv.Error) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    print(report, end="")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

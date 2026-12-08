@@ -1,0 +1,7 @@
+timestamp,source,destination,size_bytes
+0,A,B,5000000
+60,A,B,30000000
+120,A,B,30000000
+180,A,B,30000000
+240,B,A,31000000
+300,B,A,31000000
