@@ -84,8 +84,9 @@ def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None)
         run_script("baseline.sh", [transfers, config.start_time, config.end_time], baseline)
         run_script("detector.sh", [transfers, windows, config.large_bytes, config.repeated_bytes, config.min_count], suspicious)
         run_script("incidents.sh", [suspicious, config.merge_gap_seconds], incidents)
-        suspicious_rows, incident_rows = read_tsv(suspicious), read_tsv(incidents)
-        report = build_report(input_path, stats, config, read_tsv(baseline), suspicious_rows, incident_rows)
+        window_rows, suspicious_rows, incident_rows = read_tsv(windows), read_tsv(suspicious), read_tsv(incidents)
+        report = build_report(input_path, stats, config, read_tsv(baseline), suspicious_rows, incident_rows,
+                              records, window_rows)
         if output_dir is not None:
             output_dir = Path(output_dir)
             output_dir.mkdir(parents=True, exist_ok=True)
@@ -93,7 +94,7 @@ def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None)
             if any((output_dir / name).resolve() == Path(input_path).resolve() for name in ("transfers.tsv", "windows.tsv", "baseline.tsv", "suspicious.tsv", "incidents.tsv", "report.txt", "incidents.json")):
                 raise ValueError("Output directory would overwrite the input file")
 
-            incident_report = build_incident_report(input_path, stats, config, read_tsv(transfers), suspicious_rows, incident_rows)
+            incident_report = build_incident_report(input_path, stats, config, records, suspicious_rows, incident_rows)
 
             for file in (transfers, windows, baseline, suspicious, incidents):
                 shutil.copyfile(file, output_dir / file.name)
@@ -117,8 +118,8 @@ def main(argv=None):
     rerun_args = parser.add_argument_group(
         "rerun options",
         "Optional. Rerun the analysis with saved options from previous analyses.")
-    rerun_args.add_argument("--start-time", type=int, default=0, help="Build baseline at or after the start timestamp (Unix timestamp)")
-    rerun_args.add_argument("--end-time", type=int, default=0, help="Build baseline at or before the end timestamp (Unix timestamp)")
+    rerun_args.add_argument("--start-time", type=int, default=0, help="Baseline and timeline from transfers at or after the start timestamp (Unix timestamp)")
+    rerun_args.add_argument("--end-time", type=int, default=0, help="Baseline and timeline from transfers at or before the end timestamp (Unix timestamp)")
 
 
     parser.add_argument("--refresh", action="store_true", help="Replace saved rerun options with the values given now (omitted ones are cleared)")

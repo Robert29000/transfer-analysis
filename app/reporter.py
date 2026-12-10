@@ -41,7 +41,54 @@ def describe_range(config):
     return f"{start} to {end}"
 
 
-def build_report(input_path, stats, config, baseline, suspicious, incidents):
+def describe_normal(windows):
+    end = max(end for _, end in windows)
+    label = "window" if len(windows) == 1 else "windows"
+    return f"  {format_time(windows[0][0])} - {format_time(end)}  normal   {len(windows)} {label} folded into this time range"
+
+
+def describe_timeline(config, records, windows, suspicious):
+    # TSV ids are strings; parsed records keep them as int.
+    records_by_id = {record["id"]: record for record in records}
+    reasons_by_id = {int(row["id"]): row["reasons"].split(";") for row in suspicious}
+    transfer_ids_by_window = {}
+    for row in windows:
+        transfer_ids_by_window.setdefault(row["window_id"], []).append(int(row["transfer_id"]))
+
+    timeline = []
+    for transfer_ids in transfer_ids_by_window.values():
+        timestamps = [records_by_id[transfer_id]["timestamp"] for transfer_id in transfer_ids]
+        start, end = min(timestamps), max(timestamps)
+        # Keep windows fully inside the range; 0 means no limit on that side.
+        if (config.start_time and start < config.start_time) or (config.end_time and end > config.end_time):
+            continue
+        reasons = sorted({code for transfer_id in transfer_ids for code in reasons_by_id.get(transfer_id, [])})
+        timeline.append((start, end, transfer_ids, reasons))
+    timeline.sort(key=lambda window: (window[0], window[1]))
+
+    flagged = sum(1 for window in timeline if window[3])
+    lines = ["", "TIMELINE (normal vs flagged windows)", f"Time range: {describe_range(config)}",
+             f"Windows: {len(timeline)} total, {len(timeline) - flagged} normal, {flagged} flagged"]
+    if not timeline:
+        lines.append("No windows in the selected time range.")
+    # Fold each run of normal windows into one line.
+    normal = []
+    for start, end, transfer_ids, reasons in timeline:
+        if not reasons:
+            normal.append((start, end))
+            continue
+        if normal:
+            lines.append(describe_normal(normal))
+            normal = []
+        row = records_by_id[transfer_ids[0]]
+        lines.append(f"  {format_time(start)} - {format_time(end)}  FLAGGED  "
+                     f"{row['source']} -> {row['destination']}  {len(transfer_ids)} transfers  {';'.join(reasons)}")
+    if normal:
+        lines.append(describe_normal(normal))
+    return lines
+
+
+def build_report(input_path, stats, config, baseline, suspicious, incidents, records, windows):
     lines = ["TRANSFER ANALYSIS REPORT", f"Input: {input_path}",
              f"Total records: {stats.total}", f"Valid transfers: {stats.valid}",
              f"Skipped invalid records: {stats.invalid}", f"Suspicious transfers: {len(suspicious)}",
@@ -73,17 +120,13 @@ def build_report(input_path, stats, config, baseline, suspicious, incidents):
                       f"  Transfer IDs: {row['transfer_ids']}",
                       f"  Reason codes: {row['reasons']}"])
         lines.extend(f"  Reason: {describe_reason(code, config)}" for code in row["reasons"].split(";"))
+    lines.extend(describe_timeline(config, records, windows, suspicious))
     lines.extend(["", "Flags are rule matches only, not confirmed problems."])
     return "\n".join(lines) + "\n"
 
 
-def describe_transfer(row):
-    return {"id": int(row["id"]), "timestamp": int(row["timestamp"]), "source": row["source"],
-            "destination": row["destination"], "size_bytes": int(row["size_bytes"])}
-
-
-def build_incident_report(input_path, stats, config, transfers, suspicious, incidents):
-    transfers_by_id = {row["id"]: row for row in transfers}
+def build_incident_report(input_path, stats, config, records, suspicious, incidents):
+    records_by_id = {record["id"]: record for record in records}
     metadata = {"input": str(input_path),
                 "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "total_records": stats.total, "valid_transfers": stats.valid,
@@ -95,7 +138,6 @@ def build_incident_report(input_path, stats, config, transfers, suspicious, inci
                "duration_seconds": int(row["end_time"]) - int(row["start_time"]),
                "transfer_count": int(row["transfer_count"]), "total_bytes": int(row["total_bytes"]),
                "reasons": row["reasons"].split(";"),
-               "transfers": [describe_transfer(transfers_by_id[transfer_id])
-                             for transfer_id in row["transfer_ids"].split(",")]}
+               "transfers": [records_by_id[int(transfer_id)] for transfer_id in row["transfer_ids"].split(",")]}
               for row in incidents]
     return json.dumps({"metadata": metadata, "incidents": report}, indent=2) + "\n"
