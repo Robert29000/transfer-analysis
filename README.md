@@ -40,8 +40,8 @@ Short summary only:
 
 Rerun options (saved between runs):
 
-    --start-time N          build the baseline from transfers at or after N (Unix seconds); default 0, no limit
-    --end-time N            build the baseline from transfers at or before N (Unix seconds); default 0, no limit
+    --start-time N          baseline and timeline from transfers at or after N (Unix seconds); default 0, no limit
+    --end-time N            baseline and timeline from transfers at or before N (Unix seconds); default 0, no limit
     --refresh               replace the saved values with the ones given now
 
 - Each successful run saves the time range to `.transfer-analysis/rerun_config.json`
@@ -49,8 +49,12 @@ Rerun options (saved between runs):
 - When a saved range exists, `--start-time` and `--end-time` are used only with
   `--refresh`. An option left out with `--refresh` is saved as 0 (no limit).
 - Times must be in the past, and the start must be before the end.
-- The range applies to the baseline only; detection still checks every transfer.
-- The report shows the range used as `Baseline time range`.
+- The range selects the baseline rows and the timeline windows; detection still
+  checks every transfer.
+- The report shows the range used as `Baseline time range` and in the TIMELINE section.
+- The TIMELINE section lists windows fully inside the range, sorted by start time.
+  A window is flagged if it holds a suspicious transfer; each flagged window gets
+  its own line, and each run of normal windows is folded into one line.
 
 Baseline from one day; later runs reuse this range:
 
