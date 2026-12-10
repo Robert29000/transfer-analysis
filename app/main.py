@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import json
 
 from parsing.parser import parse_transfers, write_transfers
 from parsing.validator import UNITS
@@ -15,6 +16,51 @@ from .reporter import read_tsv, build_report
 
 ROOT = Path(__file__).resolve().parents[1]
 
+TOOL_WORKING_DIR = Path(".transfer-analysis")
+CONFIG_FILE = Path("rerun_config.json")
+CONFIG_FILE_PATH = TOOL_WORKING_DIR / CONFIG_FILE
+
+
+def get_saved_config():
+    if CONFIG_FILE_PATH.exists():
+        with open(CONFIG_FILE_PATH, "r") as file:
+            return json.load(file)
+
+    return None
+
+
+def save_rerun_options(saved_config):
+    CONFIG_FILE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    with open(CONFIG_FILE_PATH, "w") as file:
+        json.dump(saved_config, file)
+    
+
+
+def get_rerun_options(args, refresh=False):
+    saved_config = get_saved_config()
+
+    current_start_time = args.start_time
+    current_end_time = args.end_time
+    
+    if refresh:
+        if saved_config is None:
+            saved_config = {
+                'start_time': current_start_time,
+                'end_time': current_end_time
+            }
+        else:
+            saved_config['start_time'] = current_start_time
+            saved_config['end_time'] = current_end_time
+
+        return saved_config
+    else:
+        if saved_config is None:
+            saved_config = {
+                'start_time': current_start_time,
+                'end_time': current_end_time
+            }
+
+        return saved_config
 
 def run_script(name, arguments, output):
     with open(output, "w", encoding="utf-8", newline="") as stream:
@@ -35,7 +81,7 @@ def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None)
         incidents = work / "incidents.tsv"
         write_transfers(records, transfers)
         write_windows(records, windows, config.window_seconds)
-        run_script("baseline.sh", [transfers], baseline)
+        run_script("baseline.sh", [transfers, config.start_time, config.end_time], baseline)
         run_script("detector.sh", [transfers, windows, config.large_bytes, config.repeated_bytes, config.min_count], suspicious)
         run_script("incidents.sh", [suspicious, config.merge_gap_seconds], incidents)
         report = build_report(input_path, stats, config, read_tsv(baseline), read_tsv(suspicious), read_tsv(incidents))
@@ -62,10 +108,24 @@ def main(argv=None):
     parser.add_argument("--delimiter", choices=["csv", "tsv"], help="Override automatic delimiter detection")
     parser.add_argument("--size-unit", type=str.upper, choices=sorted(UNITS), help="Unit for unlabeled numeric sizes")
     parser.add_argument("--output-dir", type=Path, help="Save all intermediate TSVs and report (may contain private data)")
+
+    rerun_options = parser.add_argument_group(
+        "rerun options",
+        "Optional. Rerun the analysis with saved options from previous analyses.")
+    rerun_options.add_argument("--start-time", type=int, default=0, help="Build baseline at or after the start timestamp (Unix timestamp)")
+    rerun_options.add_argument("--end-time", type=int, default=0, help="Build baseline at or before the end timestamp (Unix timestamp)")
+
+
+    parser.add_argument("--refresh", action="store_true", help="Ignore saved options and analyze from scratch")
+
     args = parser.parse_args(argv)
     try:
-        config = Config(args.large_bytes, args.repeated_bytes, args.min_count, args.window_seconds, args.merge_gap_seconds)
+        rerun_options = get_rerun_options(args, args.refresh)
+
+        config = Config(args.large_bytes, args.repeated_bytes, args.min_count, args.window_seconds, args.merge_gap_seconds, rerun_options['start_time'], rerun_options['end_time'])
         report = analyze(args.input, config, {"csv": ",", "tsv": "\t", None: None}[args.delimiter], args.size_unit, args.output_dir)
+
+        save_rerun_options(rerun_options)
     except (OSError, ValueError, RuntimeError, csv.Error) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1

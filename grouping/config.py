@@ -1,5 +1,6 @@
 """Configuration shared by the Python and Bash modules."""
 from dataclasses import dataclass
+import time
 
 
 @dataclass(frozen=True)
@@ -9,6 +10,8 @@ class Config:
     min_count: int = 3
     window_seconds: int = 600
     merge_gap_seconds: int = 600
+    start_time: int = 0
+    end_time: int = 0
 
     def __post_init__(self):
         for name in ("large_bytes", "repeated_bytes", "min_count", "window_seconds", "merge_gap_seconds"):
@@ -19,3 +22,13 @@ class Config:
             raise ValueError("min_count and window_seconds must be positive")
         if max(self.large_bytes, self.repeated_bytes, self.merge_gap_seconds, self.window_seconds) > 2**53 - 1:
             raise ValueError("Configuration exceeds exact integer range of awk")
+
+        if self.start_time !=0 or self.end_time !=0:
+            if self.end_time != 0 and self.start_time >= self.end_time:
+                raise ValueError("start_time must be less than end_time")
+            if self.start_time < 0 or self.end_time < 0:
+                raise ValueError("start_time and end_time must be non-negative")
+            if self.end_time > int(time.time()):
+                raise ValueError("end_time must be in the past")
+            if self.start_time > int(time.time()):
+                raise ValueError("start_time must be in the past")
