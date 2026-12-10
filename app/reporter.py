@@ -1,7 +1,9 @@
 """Read machine-readable TSV results and format the final report."""
 import csv
+from dataclasses import asdict
 from datetime import datetime, timezone
 from decimal import Decimal
+import json
 
 
 def read_tsv(path):
@@ -73,3 +75,27 @@ def build_report(input_path, stats, config, baseline, suspicious, incidents):
         lines.extend(f"  Reason: {describe_reason(code, config)}" for code in row["reasons"].split(";"))
     lines.extend(["", "Flags are rule matches only, not confirmed problems."])
     return "\n".join(lines) + "\n"
+
+
+def describe_transfer(row):
+    return {"id": int(row["id"]), "timestamp": int(row["timestamp"]), "source": row["source"],
+            "destination": row["destination"], "size_bytes": int(row["size_bytes"])}
+
+
+def build_incident_report(input_path, stats, config, transfers, suspicious, incidents):
+    transfers_by_id = {row["id"]: row for row in transfers}
+    metadata = {"input": str(input_path),
+                "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "total_records": stats.total, "valid_transfers": stats.valid,
+                "skipped_invalid_records": stats.invalid, "invalid_record_reasons": dict(stats.reasons),
+                "suspicious_transfers": len(suspicious), "detected_incidents": len(incidents),
+                "config": asdict(config)}
+    report = [{"incident_id": int(row["incident_id"]), "source": row["source"], "destination": row["destination"],
+               "start_time": int(row["start_time"]), "end_time": int(row["end_time"]),
+               "duration_seconds": int(row["end_time"]) - int(row["start_time"]),
+               "transfer_count": int(row["transfer_count"]), "total_bytes": int(row["total_bytes"]),
+               "reasons": row["reasons"].split(";"),
+               "transfers": [describe_transfer(transfers_by_id[transfer_id])
+                             for transfer_id in row["transfer_ids"].split(",")]}
+              for row in incidents]
+    return json.dumps({"metadata": metadata, "incidents": report}, indent=2) + "\n"
