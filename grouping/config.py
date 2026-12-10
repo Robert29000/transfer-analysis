@@ -23,7 +23,7 @@ class Config:
         if max(self.large_bytes, self.repeated_bytes, self.merge_gap_seconds, self.window_seconds) > 2**53 - 1:
             raise ValueError("Configuration exceeds exact integer range of awk")
 
-        if self.start_time !=0 or self.end_time !=0:
+        if self.start_time !=0 or self.end_time != 0:
             if self.end_time != 0 and self.start_time >= self.end_time:
                 raise ValueError("start_time must be less than end_time")
             if self.start_time < 0 or self.end_time < 0:

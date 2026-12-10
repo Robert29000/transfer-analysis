@@ -23,7 +23,7 @@ CONFIG_FILE_PATH = TOOL_WORKING_DIR / CONFIG_FILE
 
 def get_saved_config():
     if CONFIG_FILE_PATH.exists():
-        with open(CONFIG_FILE_PATH, "r") as file:
+        with open(CONFIG_FILE_PATH, "r", encoding="utf-8") as file:
             return json.load(file)
 
     return None
@@ -31,18 +31,18 @@ def get_saved_config():
 
 def save_rerun_options(saved_config):
     CONFIG_FILE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    with open(CONFIG_FILE_PATH, "w") as file:
+    with open(CONFIG_FILE_PATH, "w", encoding="utf-8") as file:
         json.dump(saved_config, file)
     
 
 
-def get_rerun_options(args, refresh=False):
+def get_rerun_options(args):
     saved_config = get_saved_config()
 
     current_start_time = args.start_time
     current_end_time = args.end_time
     
-    if refresh:
+    if args.refresh:
         if saved_config is None:
             saved_config = {
                 'start_time': current_start_time,
@@ -109,18 +109,18 @@ def main(argv=None):
     parser.add_argument("--size-unit", type=str.upper, choices=sorted(UNITS), help="Unit for unlabeled numeric sizes")
     parser.add_argument("--output-dir", type=Path, help="Save all intermediate TSVs and report (may contain private data)")
 
-    rerun_options = parser.add_argument_group(
+    rerun_args = parser.add_argument_group(
         "rerun options",
         "Optional. Rerun the analysis with saved options from previous analyses.")
-    rerun_options.add_argument("--start-time", type=int, default=0, help="Build baseline at or after the start timestamp (Unix timestamp)")
-    rerun_options.add_argument("--end-time", type=int, default=0, help="Build baseline at or before the end timestamp (Unix timestamp)")
+    rerun_args.add_argument("--start-time", type=int, default=0, help="Build baseline at or after the start timestamp (Unix timestamp)")
+    rerun_args.add_argument("--end-time", type=int, default=0, help="Build baseline at or before the end timestamp (Unix timestamp)")
 
 
-    parser.add_argument("--refresh", action="store_true", help="Ignore saved options and analyze from scratch")
+    parser.add_argument("--refresh", action="store_true", help="Replace saved rerun options with the values given now (omitted ones are cleared)")
 
     args = parser.parse_args(argv)
     try:
-        rerun_options = get_rerun_options(args, args.refresh)
+        rerun_options = get_rerun_options(args)
 
         config = Config(args.large_bytes, args.repeated_bytes, args.min_count, args.window_seconds, args.merge_gap_seconds, rerun_options['start_time'], rerun_options['end_time'])
         report = analyze(args.input, config, {"csv": ",", "tsv": "\t", None: None}[args.delimiter], args.size_unit, args.output_dir)

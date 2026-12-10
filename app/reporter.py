@@ -31,6 +31,13 @@ def describe_reason(code, config):
                 f"within {config.window_seconds} seconds, same directional pair")
     return code
 
+def describe_range(config):
+    if not config.start_time and not config.end_time:
+        return "all records"
+    start = format_time(config.start_time) if config.start_time else "first record"
+    end = format_time(config.end_time) if config.end_time else "last record"
+    return f"{start} to {end}"
+
 
 def build_report(input_path, stats, config, baseline, suspicious, incidents):
     lines = ["TRANSFER ANALYSIS REPORT", f"Input: {input_path}",
@@ -40,7 +47,8 @@ def build_report(input_path, stats, config, baseline, suspicious, incidents):
              f"Large transfer: >= {format_bytes(config.large_bytes)}",
              f"Repeated transfer: > {format_bytes(config.repeated_bytes)}",
              f"Minimum count: {config.min_count}", f"Window: {config.window_seconds} seconds",
-             f"Incident merging gap: {config.merge_gap_seconds} seconds", "",
+             f"Incident merging gap: {config.merge_gap_seconds} seconds",
+             f"Baseline time range: {describe_range(config)}", "",
              "BASELINE (observed behavior; context only)"]
     for row in baseline:
         label = "Overall" if row["scope"] == "ALL" else f"{row['source']} -> {row['destination']}"
