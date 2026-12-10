@@ -34,6 +34,24 @@ Short summary only:
     --size-unit UNIT        unit for sizes without a unit (B, KB, MB, GB, TB, KIB, MIB, GIB, TIB)
     --output-dir DIR        save all intermediate TSV files and report.txt
 
+Rerun options (saved between runs):
+
+    --start-time N          build the baseline from transfers at or after N (Unix seconds); default 0, no limit
+    --end-time N            build the baseline from transfers at or before N (Unix seconds); default 0, no limit
+    --refresh               replace the saved values with the ones given now
+
+- Each successful run saves the time range to `.transfer-analysis/rerun_config.json`
+  in the current folder. The next run in that folder uses it.
+- When a saved range exists, `--start-time` and `--end-time` are used only with
+  `--refresh`. An option left out with `--refresh` is saved as 0 (no limit).
+- Times must be in the past, and the start must be before the end.
+- The range applies to the baseline only; detection still checks every transfer.
+- The report shows the range used as `Baseline time range`.
+
+Baseline from one day; later runs reuse this range:
+
+    bash analyze.sh examples/transfers_sample.csv --refresh --start-time 1793577600 --end-time 1793664000
+
 ## Tests
 
     bash run_tests.sh
@@ -57,6 +75,7 @@ Short summary only:
 - `analyze.sh` is the shell entry point; `app/main.py` is the Python entry point.
 - `tests/` holds the Bash tests (`test_*.sh`) and Python tests (`test_*.py`).
 - `examples/` holds the sample file and small test inputs.
+- `.transfer-analysis/` holds the saved rerun options; it is not tracked by git.
 
 ## Files passed between steps
 
@@ -74,9 +93,11 @@ All files are tab-separated, with a header row.
 - Timestamps are Unix epoch seconds (UTC); sizes are whole bytes.
 - Bash scripts can be run on their own:
 
-      bash engine/baseline.sh transfers.tsv
+      bash engine/baseline.sh transfers.tsv [START_TIME END_TIME]
       bash engine/detector.sh transfers.tsv windows.tsv LARGE_BYTES REPEATED_BYTES MIN_COUNT
       bash engine/incidents.sh suspicious.tsv MERGE_GAP_SECONDS
+
+- `START_TIME` and `END_TIME` are optional; give both or neither. 0 means no limit.
 
 ## Keywords
 
