@@ -47,9 +47,9 @@ def build_report(input_path, stats, config, baseline, suspicious, incidents):
              f"Large transfer: >= {format_bytes(config.large_bytes)}",
              f"Repeated transfer: > {format_bytes(config.repeated_bytes)}",
              f"Minimum count: {config.min_count}", f"Window: {config.window_seconds} seconds",
-             f"Incident merging gap: {config.merge_gap_seconds} seconds",
-             f"Baseline time range: {describe_range(config)}", "",
-             "BASELINE (observed behavior; context only)"]
+             f"Incident merging gap: {config.merge_gap_seconds} seconds", "",
+             "BASELINE (observed behavior; context only)", 
+             f"Baseline time range: {describe_range(config)}"]
     for row in baseline:
         label = "Overall" if row["scope"] == "ALL" else f"{row['source']} -> {row['destination']}"
         lines.append(f"{label}: count={row['transfer_count']}; total={format_bytes(row['total_bytes'])}; "
