@@ -32,7 +32,11 @@ Short summary only:
     --merge-gap-seconds N   default 600
     --delimiter csv|tsv     override automatic delimiter detection
     --size-unit UNIT        unit for sizes without a unit (B, KB, MB, GB, TB, KIB, MIB, GIB, TIB)
-    --output-dir DIR        save all intermediate TSV files and report.txt
+    --output-dir DIR        save all intermediate TSV files, report.txt and incidents.json
+
+- `incidents.json` is the incident export: run metadata (input file, counts,
+  configuration) and each incident with its full transfers (id, timestamp,
+  source, destination, size_bytes). Times are Unix seconds; sizes are bytes.
 
 Rerun options (saved between runs):
 
