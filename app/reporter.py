@@ -5,6 +5,8 @@ from datetime import datetime, timezone
 from decimal import Decimal
 import json
 
+from grouping.window import create_windows
+
 
 def read_tsv(path):
     with open(path, encoding="utf-8", newline="") as stream:
@@ -47,13 +49,14 @@ def describe_normal(windows):
     return f"  {format_time(windows[0][0])} - {format_time(end)}  normal   {len(windows)} {label} folded into this time range"
 
 
-def describe_timeline(config, records, windows, suspicious):
+def describe_timeline(config, records, suspicious):
     # TSV ids are strings; parsed records keep them as int.
     records_by_id = {record["id"]: record for record in records}
     reasons_by_id = {int(row["id"]): row["reasons"].split(";") for row in suspicious}
+    # Timeline windows have their own size, separate from the detection windows.
     transfer_ids_by_window = {}
-    for row in windows:
-        transfer_ids_by_window.setdefault(row["window_id"], []).append(int(row["transfer_id"]))
+    for window_id, transfer_id in create_windows(records, config.timeline_seconds):
+        transfer_ids_by_window.setdefault(window_id, []).append(transfer_id)
 
     timeline = []
     for transfer_ids in transfer_ids_by_window.values():
@@ -88,7 +91,7 @@ def describe_timeline(config, records, windows, suspicious):
     return lines
 
 
-def build_report(input_path, stats, config, baseline, suspicious, incidents, records, windows):
+def build_report(input_path, stats, config, baseline, suspicious, incidents, records):
     lines = ["TRANSFER ANALYSIS REPORT", f"Input: {input_path}",
              f"Total records: {stats.total}", f"Valid transfers: {stats.valid}",
              f"Skipped invalid records: {stats.invalid}", f"Suspicious transfers: {len(suspicious)}",
@@ -120,7 +123,7 @@ def build_report(input_path, stats, config, baseline, suspicious, incidents, rec
                       f"  Transfer IDs: {row['transfer_ids']}",
                       f"  Reason codes: {row['reasons']}"])
         lines.extend(f"  Reason: {describe_reason(code, config)}" for code in row["reasons"].split(";"))
-    lines.extend(describe_timeline(config, records, windows, suspicious))
+    lines.extend(describe_timeline(config, records, suspicious))
     lines.extend(["", "Flags are rule matches only, not confirmed problems."])
     return "\n".join(lines) + "\n"
 

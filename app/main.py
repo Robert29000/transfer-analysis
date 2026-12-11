@@ -123,9 +123,8 @@ def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None)
         run_script("detector.sh", [transfers, windows, config.large_bytes, config.repeated_bytes, config.min_count], suspicious)
         run_script("incidents.sh", [suspicious, config.merge_gap_seconds], incidents)
 
-        window_rows, suspicious_rows, incident_rows = read_tsv(windows), read_tsv(suspicious), read_tsv(incidents)
-        report = build_report(input_path, stats, config, read_tsv(baseline), suspicious_rows, incident_rows,
-                              records, window_rows)
+        suspicious_rows, incident_rows = read_tsv(suspicious), read_tsv(incidents)
+        report = build_report(input_path, stats, config, read_tsv(baseline), suspicious_rows, incident_rows, records)
         if output_dir is not None:
             output_dir = Path(output_dir)
             output_dir.mkdir(parents=True, exist_ok=True)
@@ -152,6 +151,7 @@ def main(argv=None):
     parser.add_argument("--min-count", type=int, default=3)
     parser.add_argument("--window-seconds", type=int, default=600)
     parser.add_argument("--merge-gap-seconds", type=int, default=600)
+    parser.add_argument("--timeline-seconds", type=int, default=600, help="Timeline window size in seconds (default: 600)")
     parser.add_argument("--delimiter", choices=["csv", "tsv"], help="Override automatic delimiter detection")
     parser.add_argument("--size-unit", type=str.upper, choices=sorted(UNITS), help="Unit for unlabeled numeric sizes")
     parser.add_argument("--output-dir", type=Path, help="Save all intermediate TSVs and report (may contain private data)")
@@ -169,7 +169,7 @@ def main(argv=None):
     try:
         rerun_options = get_rerun_options(args)
 
-        config = Config(args.large_bytes, args.repeated_bytes, args.min_count, args.window_seconds, args.merge_gap_seconds, rerun_options['start_time'], rerun_options['end_time'])
+        config = Config(args.large_bytes, args.repeated_bytes, args.min_count, args.window_seconds, args.merge_gap_seconds, rerun_options['start_time'], rerun_options['end_time'], args.timeline_seconds)
         TOOL_WORKING_DIR.mkdir(exist_ok=True)
         report = analyze(args.input, config, {"csv": ",", "tsv": "\t", None: None}[args.delimiter], args.size_unit, args.output_dir)
 
