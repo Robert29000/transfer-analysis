@@ -1,20 +1,69 @@
 """Application entry point; run with python3 -m app.main or bash analyze.sh."""
 import argparse
 import csv
+import hashlib
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
+import json
 
 from parsing.parser import parse_transfers, write_transfers
 from parsing.validator import UNITS
 from grouping.config import Config
 from grouping.window import write_windows
-from .reporter import read_tsv, build_report
+from .reporter import read_tsv, build_report, build_incident_report
 
 ROOT = Path(__file__).resolve().parents[1]
 
+TOOL_WORKING_DIR = Path(".transfer-analysis")
+CONFIG_FILE = Path("rerun_config.json")
+CONFIG_FILE_PATH = TOOL_WORKING_DIR / CONFIG_FILE
+
+BASELINE_DIR = TOOL_WORKING_DIR / "baseline-data"
+BASELINE_KEYS_PATH = BASELINE_DIR / "keys.json"
+
+
+def get_saved_config():
+    if CONFIG_FILE_PATH.exists():
+        with open(CONFIG_FILE_PATH, "r", encoding="utf-8") as file:
+            return json.load(file)
+
+    return None
+
+
+def save_rerun_options(saved_config):
+    with open(CONFIG_FILE_PATH, "w", encoding="utf-8") as file:
+        json.dump(saved_config, file)
+    
+
+
+def get_rerun_options(args):
+    saved_config = get_saved_config()
+
+    current_start_time = args.start_time
+    current_end_time = args.end_time
+    
+    if args.refresh:
+        if saved_config is None:
+            saved_config = {
+                'start_time': current_start_time,
+                'end_time': current_end_time
+            }
+        else:
+            saved_config['start_time'] = current_start_time
+            saved_config['end_time'] = current_end_time
+
+        return saved_config
+    else:
+        if saved_config is None:
+            saved_config = {
+                'start_time': current_start_time,
+                'end_time': current_end_time
+            }
+
+        return saved_config
 
 def run_script(name, arguments, output):
     with open(output, "w", encoding="utf-8", newline="") as stream:
@@ -22,6 +71,39 @@ def run_script(name, arguments, output):
                                 stdout=stream, stderr=subprocess.PIPE, text=True, check=False)
     if result.returncode:
         raise RuntimeError(f"{name} failed ({result.returncode}): {result.stderr.strip()}")
+
+
+def get_baseline_key(transfers, config):
+    """Same transfers and same time range give the same key."""
+    transfers_hash = hashlib.sha256(transfers.read_bytes()).hexdigest()
+    return hashlib.sha256(f"{transfers_hash}:{config.start_time}:{config.end_time}".encode()).hexdigest()
+
+
+def get_baseline_keys():
+    try:
+        return json.loads(BASELINE_KEYS_PATH.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        # A missing or broken keys file only means that nothing can be reused.
+        return {}
+
+
+def get_baseline(key, transfers, config, output):
+    """Write the baseline table to output: the saved one if the key is known, otherwise a new one."""
+    saved = get_baseline_keys().get(key)
+    if saved is not None and Path(saved["path"]).is_file():
+        shutil.copyfile(saved["path"], output)
+    else:
+        run_script("baseline.sh", [transfers, config.start_time, config.end_time], output)
+
+
+def save_baseline(key, config, baseline):
+    BASELINE_DIR.mkdir(parents=True, exist_ok=True)
+    path = BASELINE_DIR / f"baseline-{key}.tsv"
+    # Write the table first, so a saved key never points to an unfinished file.
+    shutil.copyfile(baseline, path)
+    keys = get_baseline_keys()
+    keys[key] = {"start_time": config.start_time, "end_time": config.end_time, "path": str(path)}
+    BASELINE_KEYS_PATH.write_text(json.dumps(keys, indent=2) + "\n", encoding="utf-8")
 
 
 def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None):
@@ -35,19 +117,29 @@ def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None)
         incidents = work / "incidents.tsv"
         write_transfers(records, transfers)
         write_windows(records, windows, config.window_seconds)
-        run_script("baseline.sh", [transfers], baseline)
+
+        baseline_key = get_baseline_key(transfers, config)
+        get_baseline(baseline_key, transfers, config, baseline)
         run_script("detector.sh", [transfers, windows, config.large_bytes, config.repeated_bytes, config.min_count], suspicious)
         run_script("incidents.sh", [suspicious, config.merge_gap_seconds], incidents)
-        report = build_report(input_path, stats, config, read_tsv(baseline), read_tsv(suspicious), read_tsv(incidents))
+
+        suspicious_rows, incident_rows = read_tsv(suspicious), read_tsv(incidents)
+        report = build_report(input_path, stats, config, read_tsv(baseline), suspicious_rows, incident_rows, records)
         if output_dir is not None:
             output_dir = Path(output_dir)
             output_dir.mkdir(parents=True, exist_ok=True)
             # Never overwrite the raw input, even if it uses a canonical filename.
-            if any((output_dir / name).resolve() == Path(input_path).resolve() for name in ("transfers.tsv", "windows.tsv", "baseline.tsv", "suspicious.tsv", "incidents.tsv", "report.txt")):
+            if any((output_dir / name).resolve() == Path(input_path).resolve() for name in ("transfers.tsv", "windows.tsv", "baseline.tsv", "suspicious.tsv", "incidents.tsv", "report.txt", "incidents.json")):
                 raise ValueError("Output directory would overwrite the input file")
+
+            incident_report = build_incident_report(input_path, stats, config, records, suspicious_rows, incident_rows)
+
             for file in (transfers, windows, baseline, suspicious, incidents):
                 shutil.copyfile(file, output_dir / file.name)
             (output_dir / "report.txt").write_text(report, encoding="utf-8")
+            (output_dir / "incidents.json").write_text(incident_report, encoding="utf-8")
+
+        save_baseline(baseline_key, config, baseline)
         return report
 
 
@@ -59,13 +151,29 @@ def main(argv=None):
     parser.add_argument("--min-count", type=int, default=3)
     parser.add_argument("--window-seconds", type=int, default=600)
     parser.add_argument("--merge-gap-seconds", type=int, default=600)
+    parser.add_argument("--timeline-seconds", type=int, default=600, help="Timeline window size in seconds (default: 600)")
     parser.add_argument("--delimiter", choices=["csv", "tsv"], help="Override automatic delimiter detection")
     parser.add_argument("--size-unit", type=str.upper, choices=sorted(UNITS), help="Unit for unlabeled numeric sizes")
     parser.add_argument("--output-dir", type=Path, help="Save all intermediate TSVs and report (may contain private data)")
+
+    rerun_args = parser.add_argument_group(
+        "rerun options",
+        "Optional. Rerun the analysis with saved options from previous analyses.")
+    rerun_args.add_argument("--start-time", type=int, default=0, help="Baseline and timeline from transfers at or after the start timestamp (Unix timestamp)")
+    rerun_args.add_argument("--end-time", type=int, default=0, help="Baseline and timeline from transfers at or before the end timestamp (Unix timestamp)")
+
+
+    parser.add_argument("--refresh", action="store_true", help="Replace saved rerun options with the values given now (omitted ones are cleared)")
+
     args = parser.parse_args(argv)
     try:
-        config = Config(args.large_bytes, args.repeated_bytes, args.min_count, args.window_seconds, args.merge_gap_seconds)
+        rerun_options = get_rerun_options(args)
+
+        config = Config(args.large_bytes, args.repeated_bytes, args.min_count, args.window_seconds, args.merge_gap_seconds, rerun_options['start_time'], rerun_options['end_time'], args.timeline_seconds)
+        TOOL_WORKING_DIR.mkdir(exist_ok=True)
         report = analyze(args.input, config, {"csv": ",", "tsv": "\t", None: None}[args.delimiter], args.size_unit, args.output_dir)
+
+        save_rerun_options(rerun_options)
     except (OSError, ValueError, RuntimeError, csv.Error) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1

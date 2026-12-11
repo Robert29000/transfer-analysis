@@ -1,7 +1,11 @@
 """Read machine-readable TSV results and format the final report."""
 import csv
+from dataclasses import asdict
 from datetime import datetime, timezone
 from decimal import Decimal
+import json
+
+from grouping.window import create_windows
 
 
 def read_tsv(path):
@@ -31,8 +35,63 @@ def describe_reason(code, config):
                 f"within {config.window_seconds} seconds, same directional pair")
     return code
 
+def describe_range(config):
+    if not config.start_time and not config.end_time:
+        return "all records"
+    start = format_time(config.start_time) if config.start_time else "first record"
+    end = format_time(config.end_time) if config.end_time else "last record"
+    return f"{start} to {end}"
 
-def build_report(input_path, stats, config, baseline, suspicious, incidents):
+
+def describe_normal(windows):
+    end = max(end for _, end in windows)
+    label = "window" if len(windows) == 1 else "windows"
+    return f"  {format_time(windows[0][0])} - {format_time(end)}  normal   {len(windows)} {label} folded into this time range"
+
+
+def describe_timeline(config, records, suspicious):
+    # TSV ids are strings; parsed records keep them as int.
+    records_by_id = {record["id"]: record for record in records}
+    reasons_by_id = {int(row["id"]): row["reasons"].split(";") for row in suspicious}
+    # Timeline windows have their own size, separate from the detection windows.
+    transfer_ids_by_window = {}
+    for window_id, transfer_id in create_windows(records, config.timeline_seconds):
+        transfer_ids_by_window.setdefault(window_id, []).append(transfer_id)
+
+    timeline = []
+    for transfer_ids in transfer_ids_by_window.values():
+        timestamps = [records_by_id[transfer_id]["timestamp"] for transfer_id in transfer_ids]
+        start, end = min(timestamps), max(timestamps)
+        # Keep windows fully inside the range; 0 means no limit on that side.
+        if (config.start_time and start < config.start_time) or (config.end_time and end > config.end_time):
+            continue
+        reasons = sorted({code for transfer_id in transfer_ids for code in reasons_by_id.get(transfer_id, [])})
+        timeline.append((start, end, transfer_ids, reasons))
+    timeline.sort(key=lambda window: (window[0], window[1]))
+
+    flagged = sum(1 for window in timeline if window[3])
+    lines = ["", "TIMELINE (normal vs flagged windows)", f"Time range: {describe_range(config)}",
+             f"Windows: {len(timeline)} total, {len(timeline) - flagged} normal, {flagged} flagged"]
+    if not timeline:
+        lines.append("No windows in the selected time range.")
+    # Fold each run of normal windows into one line.
+    normal = []
+    for start, end, transfer_ids, reasons in timeline:
+        if not reasons:
+            normal.append((start, end))
+            continue
+        if normal:
+            lines.append(describe_normal(normal))
+            normal = []
+        row = records_by_id[transfer_ids[0]]
+        lines.append(f"  {format_time(start)} - {format_time(end)}  FLAGGED  "
+                     f"{row['source']} -> {row['destination']}  {len(transfer_ids)} transfers  {';'.join(reasons)}")
+    if normal:
+        lines.append(describe_normal(normal))
+    return lines
+
+
+def build_report(input_path, stats, config, baseline, suspicious, incidents, records):
     lines = ["TRANSFER ANALYSIS REPORT", f"Input: {input_path}",
              f"Total records: {stats.total}", f"Valid transfers: {stats.valid}",
              f"Skipped invalid records: {stats.invalid}", f"Suspicious transfers: {len(suspicious)}",
@@ -41,7 +100,8 @@ def build_report(input_path, stats, config, baseline, suspicious, incidents):
              f"Repeated transfer: > {format_bytes(config.repeated_bytes)}",
              f"Minimum count: {config.min_count}", f"Window: {config.window_seconds} seconds",
              f"Incident merging gap: {config.merge_gap_seconds} seconds", "",
-             "BASELINE (observed behavior; context only)"]
+             "BASELINE (observed behavior; context only)", 
+             f"Baseline time range: {describe_range(config)}"]
     for row in baseline:
         label = "Overall" if row["scope"] == "ALL" else f"{row['source']} -> {row['destination']}"
         lines.append(f"{label}: count={row['transfer_count']}; total={format_bytes(row['total_bytes'])}; "
@@ -63,5 +123,24 @@ def build_report(input_path, stats, config, baseline, suspicious, incidents):
                       f"  Transfer IDs: {row['transfer_ids']}",
                       f"  Reason codes: {row['reasons']}"])
         lines.extend(f"  Reason: {describe_reason(code, config)}" for code in row["reasons"].split(";"))
+    lines.extend(describe_timeline(config, records, suspicious))
     lines.extend(["", "Flags are rule matches only, not confirmed problems."])
     return "\n".join(lines) + "\n"
+
+
+def build_incident_report(input_path, stats, config, records, suspicious, incidents):
+    records_by_id = {record["id"]: record for record in records}
+    metadata = {"input": str(input_path),
+                "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "total_records": stats.total, "valid_transfers": stats.valid,
+                "skipped_invalid_records": stats.invalid, "invalid_record_reasons": dict(stats.reasons),
+                "suspicious_transfers": len(suspicious), "detected_incidents": len(incidents),
+                "config": asdict(config)}
+    report = [{"incident_id": int(row["incident_id"]), "source": row["source"], "destination": row["destination"],
+               "start_time": int(row["start_time"]), "end_time": int(row["end_time"]),
+               "duration_seconds": int(row["end_time"]) - int(row["start_time"]),
+               "transfer_count": int(row["transfer_count"]), "total_bytes": int(row["total_bytes"]),
+               "reasons": row["reasons"].split(";"),
+               "transfers": [records_by_id[int(transfer_id)] for transfer_id in row["transfer_ids"].split(",")]}
+              for row in incidents]
+    return json.dumps({"metadata": metadata, "incidents": report}, indent=2) + "\n"

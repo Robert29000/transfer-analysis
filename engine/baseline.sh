@@ -7,9 +7,14 @@ die() {
     exit 1
 }
 
-[[ $# -eq 1 ]] || die 'Usage: baseline.sh <transfers.tsv>'
+[[ $# -eq 1 || $# -eq 3 ]] || die 'Usage: baseline.sh <transfers.tsv> [<start_time> <end_time>]'
 input=$1
+start_time=${2:-0}
+end_time=${3:-0}
+
 [[ -f "$input" && -r "$input" ]] || die "Cannot read $input"
+[[ $start_time =~ ^[0-9]+$ && $end_time =~ ^[0-9]+$ ]] || die 'start_time and end_time must be nonnegative integers'
+
 header=$(head -n 1 < "$input")
 [[ ${header%$'\r'} == $'id\ttimestamp\tsource\tdestination\tsize_bytes' ]] \
     || die 'Invalid transfers.tsv header'
@@ -17,7 +22,7 @@ header=$(head -n 1 < "$input")
 # Remove the header and sort by transfer size for median calculations.
 awk 'NR > 1 { sub(/\r$/, ""); print }' < "$input" |
     sort -t $'\t' -k5,5n |
-    awk -F '\t' '
+    awk -F '\t' -v start_time="$start_time" -v end_time="$end_time" '
 BEGIN { OFS = "\t" }
 
 # Save one size in the statistics for a group.
@@ -53,13 +58,13 @@ function report(scope, src, dst, key,    n, mid, median, mean, rate, low, high) 
         sprintf("%.0f", low), sprintf("%.0f", high), rate
 }
 
-{
+(start_time == 0 || $2 + 0 >= start_time) && (end_time == 0 || $2 + 0 <= end_time) {
     timestamp = $2 + 0
     bytes = $5 + 0
     key = $3 SUBSEP $4
 
-    if (NR == 1 || timestamp < first_time) first_time = timestamp
-    if (NR == 1 || timestamp > last_time) last_time = timestamp
+    if (pair_count == 0 || timestamp < first_time) first_time = timestamp
+    if (pair_count == 0 || timestamp > last_time) last_time = timestamp
 
     if (!(key in count)) {
         pairs[++pair_count] = key
