@@ -30,6 +30,7 @@ Short summary only:
     --min-count N           default 3
     --window-seconds N      default 600
     --merge-gap-seconds N   default 600
+    --timeline-seconds N    timeline window size; default 600
     --delimiter csv|tsv     override automatic delimiter detection
     --size-unit UNIT        unit for sizes without a unit (B, KB, MB, GB, TB, KIB, MIB, GIB, TIB)
     --output-dir DIR        save all intermediate TSV files, report.txt and incidents.json
@@ -55,6 +56,9 @@ Rerun options (saved between runs):
 - The TIMELINE section lists windows fully inside the range, sorted by start time.
   A window is flagged if it holds a suspicious transfer; each flagged window gets
   its own line, and each run of normal windows is folded into one line.
+- Timeline windows are built like the detection windows (per pair, sliding), but
+  with their own size, `--timeline-seconds`. Changing it changes only the TIMELINE
+  section; what gets flagged still depends on `--window-seconds`.
 
 Baseline from one day; later runs reuse this range:
 
