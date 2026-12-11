@@ -60,6 +60,17 @@ Baseline from one day; later runs reuse this range:
 
     bash analyze.sh examples/transfers_sample.csv --refresh --start-time 1793577600 --end-time 1793664000
 
+Saved baselines:
+
+- Each successful run also saves its baseline table in `.transfer-analysis/baseline-data/`,
+  with or without `--output-dir`. A later run with the same transfers and the same
+  time range loads that table instead of building it again.
+- Different transfers or a different time range get their own baseline file.
+- `keys.json` lists the saved baselines. Each key is a SHA-256 of the transfers and
+  the time range, and holds `start_time`, `end_time` and the `path` of the table.
+- Saved baselines are never removed automatically. Delete `baseline-data/` to build
+  them again, for example after changing `engine/baseline.sh`.
+
 ## Tests
 
     bash run_tests.sh
@@ -83,7 +94,13 @@ Baseline from one day; later runs reuse this range:
 - `analyze.sh` is the shell entry point; `app/main.py` is the Python entry point.
 - `tests/` holds the Bash tests (`test_*.sh`) and Python tests (`test_*.py`).
 - `examples/` holds the sample file and small test inputs.
-- `.transfer-analysis/` holds the saved rerun options; it is not tracked by git.
+- `.transfer-analysis/` is created in the folder you run from and is not tracked by git:
+
+      .transfer-analysis/
+        rerun_config.json       saved time range
+        baseline-data/
+          keys.json             list of saved baselines
+          baseline-<key>.tsv    saved baseline tables, same columns as baseline.tsv
 
 ## Files passed between steps
 
