@@ -34,6 +34,10 @@ Short summary only:
     --delimiter csv|tsv     override automatic delimiter detection
     --size-unit UNIT        unit for sizes without a unit (B, KB, MB, GB, TB, KIB, MIB, GIB, TIB)
     --output-dir DIR        save all intermediate TSV files, report.txt and incidents.json
+    --lists FILE            JSON file with an allowlist and a blocklist (see below)
+    --state-file FILE       where reported incidents are kept between runs;
+                            default .transfer-analysis/seen_incidents.json
+    --reset-state           forget reported incidents and flag everything again
 
 - `incidents.json` is the incident export: run metadata (input file, counts,
   configuration) and each incident with its full transfers (id, timestamp,
@@ -75,6 +79,57 @@ Saved baselines:
 - Saved baselines are never removed automatically. Delete `baseline-data/` to build
   them again, for example after changing `engine/baseline.sh`.
 
+## Allowlist and blocklist
+
+Give a JSON file with `--lists`:
+
+    bash analyze.sh examples/mixed.csv --lists examples/lists.json
+
+The file looks like this (`examples/lists.json`):
+
+    {
+      "allowlist": {"endpoints": ["backup.internal"], "directions": ["A -> B"]},
+      "blocklist": {"endpoints": ["203.0.113.66"], "directions": ["A -> C"]}
+    }
+
+- An endpoint is one address. It matches when it is the source or the destination.
+- A direction is one exact pair, written as `"source -> destination"`. `"A -> B"` does not match `B -> A`.
+- A transfer on the allowlist is never flagged.
+- A transfer on the blocklist is always flagged, with the reason `BLOCKLISTED`.
+  If another rule flagged it too, it keeps that reason as well.
+- If a transfer is on both lists, the blocklist wins.
+- Both lists and both kinds of entry are optional. A wrong file stops the run with an error.
+- The lists change `suspicious.tsv`, so the incidents and the timeline follow them.
+
+## Task 10: how reruns work
+
+The tool can be run again and again on the same file, or on a bigger copy of it,
+without flagging the same incident twice.
+
+- Reported incidents are saved in a separate JSON file. By default it is
+  `.transfer-analysis/seen_incidents.json`, next to the saved baselines. You can change
+  it with `--state-file`. It is not part of the Task 8 report, because that report is
+  made again on every run.
+- Two incidents are the same if they have the same source and destination and their
+  time ranges overlap. Row numbers are not used, so this also works with a different file.
+- An old incident is shown again only if there is new evidence: more transfers, a bigger
+  total size, or a new reason. Then it is marked `UPDATED`, not `NEW`.
+- Incidents that did not change are skipped. The RERUN part of the report shows how many,
+  as `Already reported (skipped): N`. `Detected incidents` then counts only the flagged ones.
+- If the state file does not exist, it is the first run: everything is `NEW` and the file
+  is created. If the file is broken, the run stops, so old incidents are not flagged
+  again by mistake. `--reset-state` starts over.
+- Incidents from earlier runs that are not in the current file stay saved.
+- The full list of incidents is still in `incidents.tsv` and `incidents.json` (`--output-dir`).
+
+Test it the way the task says, on a copy of a file:
+
+    cp examples/mixed.csv /tmp/copy.csv
+    bash analyze.sh --summary /tmp/copy.csv     # New incidents: 2
+    bash analyze.sh --summary /tmp/copy.csv     # Already reported (skipped): 2
+    echo "2026-12-03T10:09:00Z,A,B,70 MB" >> /tmp/copy.csv
+    bash analyze.sh --summary /tmp/copy.csv     # Updated incidents: 1
+
 ## Tests
 
     bash run_tests.sh
@@ -92,6 +147,9 @@ Saved baselines:
           v
     engine/     Bash + awk: baseline.sh, detector.sh, incidents.sh
           |                                 -> baseline.tsv, suspicious.tsv, incidents.tsv
+    rules/      allowlist and blocklist, applied to suspicious.tsv
+    rerun/      marks each incident NEW, UPDATED or skipped
+          |
           v
     app/        command line (main.py) and report (reporter.py)
 
@@ -102,6 +160,7 @@ Saved baselines:
 
       .transfer-analysis/
         rerun_config.json       saved time range
+        seen_incidents.json     reported incidents (Task 10)
         baseline-data/
           keys.json             list of saved baselines
           baseline-<key>.tsv    saved baseline tables, same columns as baseline.tsv
