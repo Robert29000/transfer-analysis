@@ -61,7 +61,11 @@ def build_report(input_path, stats, config, baseline, suspicious, incidents):
                       f"  Suspicious transfers: {row['transfer_count']}",
                       f"  Total suspicious data: {format_bytes(row['total_bytes'])}",
                       f"  Transfer IDs: {row['transfer_ids']}",
-                      f"  Reason codes: {row['reasons']}"])
+                      f"  Reason codes: {row['reasons']}",
+                      f"  Severity: {row['severity_level']} ({row['severity_score']}/100)",
+                      f"  Repetition count: {row['repetition_count']}",
+                      f"  Cluster: {row['cluster_id'] or 'Unclustered'}",
+                      f"  Cluster size: {row['cluster_size']}"])
         lines.extend(f"  Reason: {describe_reason(code, config)}" for code in row["reasons"].split(";"))
     lines.extend(["", "Flags are rule matches only, not confirmed problems."])
     return "\n".join(lines) + "\n"

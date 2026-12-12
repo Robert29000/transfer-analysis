@@ -12,6 +12,8 @@ from parsing.validator import UNITS
 from grouping.config import Config
 from grouping.window import write_windows
 from .reporter import read_tsv, build_report
+from .severity import assign_severity
+from .clustering import cluster_incidents
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -24,30 +26,87 @@ def run_script(name, arguments, output):
         raise RuntimeError(f"{name} failed ({result.returncode}): {result.stderr.strip()}")
 
 
+
 def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None):
     records, stats = parse_transfers(input_path, delimiter, size_unit)
+
     with tempfile.TemporaryDirectory(prefix="transfer-analysis-") as directory:
         work = Path(directory)
+
         transfers = work / "transfers.tsv"
         windows = work / "windows.tsv"
         baseline = work / "baseline.tsv"
         suspicious = work / "suspicious.tsv"
         incidents = work / "incidents.tsv"
+
         write_transfers(records, transfers)
         write_windows(records, windows, config.window_seconds)
+
         run_script("baseline.sh", [transfers], baseline)
-        run_script("detector.sh", [transfers, windows, config.large_bytes, config.repeated_bytes, config.min_count], suspicious)
-        run_script("incidents.sh", [suspicious, config.merge_gap_seconds], incidents)
-        report = build_report(input_path, stats, config, read_tsv(baseline), read_tsv(suspicious), read_tsv(incidents))
+
+        run_script(
+            "detector.sh",
+            [
+                transfers,
+                windows,
+                config.large_bytes,
+                config.repeated_bytes,
+                config.min_count
+            ],
+            suspicious
+        )
+
+        run_script(
+            "incidents.sh",
+            [suspicious, config.merge_gap_seconds],
+            incidents
+        )
+
+        # Read the detected incidents.
+        incident_rows = read_tsv(incidents)
+
+        # Task 4: Assign severity scores.
+        incident_rows = assign_severity(incident_rows)
+
+        # Task 5: Group similar incidents into clusters.
+        incident_rows = cluster_incidents(incident_rows)
+
+        # Build the final report with the enriched incidents.
+        report = build_report(
+            input_path,
+            stats,
+            config,
+            read_tsv(baseline),
+            read_tsv(suspicious),
+            incident_rows
+        )
+
         if output_dir is not None:
             output_dir = Path(output_dir)
             output_dir.mkdir(parents=True, exist_ok=True)
+
             # Never overwrite the raw input, even if it uses a canonical filename.
-            if any((output_dir / name).resolve() == Path(input_path).resolve() for name in ("transfers.tsv", "windows.tsv", "baseline.tsv", "suspicious.tsv", "incidents.tsv", "report.txt")):
+            if any(
+                (output_dir / name).resolve() == Path(input_path).resolve()
+                for name in (
+                    "transfers.tsv",
+                    "windows.tsv",
+                    "baseline.tsv",
+                    "suspicious.tsv",
+                    "incidents.tsv",
+                    "report.txt"
+                )
+            ):
                 raise ValueError("Output directory would overwrite the input file")
+
             for file in (transfers, windows, baseline, suspicious, incidents):
                 shutil.copyfile(file, output_dir / file.name)
-            (output_dir / "report.txt").write_text(report, encoding="utf-8")
+
+            (output_dir / "report.txt").write_text(
+                report,
+                encoding="utf-8"
+            )
+
         return report
 
 
