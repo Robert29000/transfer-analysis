@@ -19,6 +19,15 @@ or
 
     python3 -m app.main examples/transfers_sample.csv
 
+The input can be any CSV or TSV file, including one outside the project. Relative
+paths are resolved from the folder where you run the command. Quote paths with spaces:
+
+    bash /path/to/transfer-analysis/analyze.sh "/path/to/logs/office transfers.tsv"
+
+Another input file is included for testing:
+
+    bash analyze.sh examples/office_transfers.tsv
+
 Short summary only:
 
     bash analyze.sh --summary examples/transfers_sample.csv

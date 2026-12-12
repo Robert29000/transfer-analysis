@@ -107,6 +107,9 @@ def save_baseline(key, config, baseline):
 
 
 def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None):
+    input_path = Path(input_path).expanduser().resolve()
+    if not input_path.is_file():
+        raise ValueError(f"Input is not a file: {input_path}")
     records, stats = parse_transfers(input_path, delimiter, size_unit)
     with tempfile.TemporaryDirectory(prefix="transfer-analysis-") as directory:
         work = Path(directory)
@@ -145,7 +148,7 @@ def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None)
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Analyze transfer records in CSV/TSV files")
-    parser.add_argument("input", type=Path)
+    parser.add_argument("input", type=Path, metavar="FILE", help="CSV/TSV file path (relative or absolute)")
     parser.add_argument("--large-bytes", type=int, default=1_000_000_000)
     parser.add_argument("--repeated-bytes", type=int, default=30_000_000)
     parser.add_argument("--min-count", type=int, default=3)

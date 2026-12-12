@@ -1,0 +1,5 @@
+time	src	dst	size_mb
+2026-12-01T09:00:00Z	workstation	backup	1200
+2026-12-01T09:01:00Z	server	archive	31
+2026-12-01T09:04:00Z	server	archive	32
+2026-12-01T09:09:00Z	server	archive	33

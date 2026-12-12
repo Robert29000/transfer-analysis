@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 import tempfile
@@ -47,10 +48,28 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(sorted(r["reasons"] for r in incidents), ["LARGE_TRANSFER"]*2 + ["REPEATED_TRANSFER"]*2)
 
     def test_cli_errors(self):
-        for args in (["missing.csv"], ["examples/mixed.csv", "--window-seconds", "0"]):
+        for args in (["missing.csv"], ["examples"], ["examples/mixed.csv", "--window-seconds", "0"]):
             result = subprocess.run([sys.executable, "-m", "app.main", *args], cwd=ROOT, capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("Error:", result.stderr)
+
+    def test_external_input_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp) / "input files"
+            directory.mkdir()
+            path = directory / "office transfers.tsv"
+            path.write_bytes((ROOT / "examples/office_transfers.tsv").read_bytes())
+            commands = ([sys.executable, "-m", "app.main"], ["bash", str(ROOT / "analyze.sh")])
+            env = dict(os.environ, PYTHONPATH=str(ROOT))
+            for command in commands:
+                for input_path in (path, path.relative_to(tmp)):
+                    with self.subTest(command=command, input_path=input_path):
+                        result = subprocess.run([*command, str(input_path)], cwd=tmp, env=env,
+                                                capture_output=True, text=True)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertIn(f"Input: {path}", result.stdout)
+                        self.assertIn("Valid transfers: 4", result.stdout)
+                        self.assertIn("Detected incidents: 2", result.stdout)
 
     def test_wrapper(self):
         result = subprocess.run(["bash", str(ROOT / "analyze.sh"), str(ROOT / "examples/normal.csv")], cwd="/tmp", capture_output=True, text=True)
