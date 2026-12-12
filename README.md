@@ -39,6 +39,10 @@ Short summary only:
     --min-count N           default 3
     --window-seconds N      default 600
     --merge-gap-seconds N   default 600
+    --split-part-bytes N    count only positive parts smaller than N; default 30000000
+    --split-total-bytes N   split window total must exceed N; default 50000000
+    --split-min-count N     minimum parts in a split window; default 10
+    --split-window-seconds N split detection window size; default 300
     --types TYPE [TYPE ...] show selected incident types; default all
     --timeline-seconds N    timeline window size; default 600
     --delimiter csv|tsv     override automatic delimiter detection
@@ -55,6 +59,18 @@ Incident types:
 - `sustained`: at least `--min-count` transfers, each over `--repeated-bytes`,
   between the same directional pair within `--window-seconds` (default 3 over
   30 MB within 10 minutes). Nearby flagged transfers are merged into one incident.
+- `split`: at least `--split-min-count` positive parts, each smaller than
+  `--split-part-bytes`, totaling more than `--split-total-bytes` within
+  `--split-window-seconds` (default 10 parts under 30 MB totaling over 50 MB
+  within 5 minutes).
+
+Split detection uses sliding windows for each directional pair, separately from
+the sustained rule. The time boundary is inclusive; the part size and total size
+limits are strict. Overlapping matches flag each transfer once. With the default
+thresholds, split parts are too small to match the sustained rule.
+
+    bash analyze.sh examples/split_transfers.csv --types split
+    bash analyze.sh examples/split_transfers.csv --types split --split-min-count 8 --split-window-seconds 240
 
 An incident keeps every matching type. Choose which incidents appear in the
 report and JSON export with:
@@ -85,7 +101,7 @@ Rerun options (saved between runs):
   its own line, and each run of normal windows is folded into one line.
 - Timeline windows are built like the detection windows (per pair, sliding), but
   with their own size, `--timeline-seconds`. Changing it changes only the TIMELINE
-  section; what gets flagged still depends on `--window-seconds`.
+  section; detection uses `--window-seconds` and `--split-window-seconds`.
 
 Baseline from one day; later runs reuse this range:
 
@@ -114,7 +130,7 @@ Saved baselines:
     parsing/    read and validate rows      -> transfers.tsv
           |
           v
-    grouping/   pairs, time windows, config -> windows.tsv
+    grouping/   pairs, time windows, config -> windows.tsv, split_windows.tsv
           |
           v
     engine/     Bash + awk: baseline.sh, detector.sh, incidents.sh
@@ -141,19 +157,24 @@ All files are tab-separated, with a header row.
 |---|---|
 | transfers.tsv | id, timestamp, source, destination, size_bytes |
 | windows.tsv | window_id, transfer_id |
+| split_windows.tsv | window_id, transfer_id (using the split window size) |
 | baseline.tsv | scope, source, destination, transfer_count, total_bytes, mean_bytes, median_bytes, min_bytes, max_bytes, transfers_per_hour |
 | suspicious.tsv | id, timestamp, source, destination, size_bytes, reasons |
 | incidents.tsv | incident_id, source, destination, start_time, end_time, transfer_count, total_bytes, reasons, transfer_ids, types |
 
 - `id` is the row number in the input file (first data row = 1).
 - Timestamps are Unix epoch seconds (UTC); sizes are whole bytes.
+- Incident `types` are separated by semicolons in TSV and stored as an array in JSON.
 - Bash scripts can be run on their own:
 
       bash engine/baseline.sh transfers.tsv [START_TIME END_TIME]
       bash engine/detector.sh transfers.tsv windows.tsv LARGE_BYTES REPEATED_BYTES MIN_COUNT
+      bash engine/detector.sh transfers.tsv windows.tsv LARGE_BYTES REPEATED_BYTES MIN_COUNT split_windows.tsv SPLIT_PART_BYTES SPLIT_TOTAL_BYTES SPLIT_MIN_COUNT
       bash engine/incidents.sh suspicious.tsv MERGE_GAP_SECONDS
 
 - `START_TIME` and `END_TIME` are optional; give both or neither. 0 means no limit.
+- The detector accepts the original five arguments; pass all four extra arguments
+  to enable split detection when running it directly.
 
 ## Keywords
 

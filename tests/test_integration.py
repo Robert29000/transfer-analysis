@@ -47,8 +47,10 @@ class IntegrationTests(unittest.TestCase):
         self.run_example("mixed.csv", 10, 4, 1, 1, Config(window_seconds=60))
 
     def test_official_sample(self):
-        _, incidents = self.run_example("transfers_sample.csv", 410, 1, 30, 4)
-        self.assertEqual(sorted(r["reasons"] for r in incidents), ["LARGE_TRANSFER"]*2 + ["REPEATED_TRANSFER"]*2)
+        suspicious, incidents = self.run_example("transfers_sample.csv", 410, 1, 45, 5)
+        self.assertEqual(sorted(r["reasons"] for r in incidents),
+                         ["LARGE_TRANSFER"]*2 + ["REPEATED_TRANSFER"]*2 + ["SPLIT_TRANSFER"])
+        self.assertEqual({int(row["id"]) for row in suspicious if row["reasons"] == "SPLIT_TRANSFER"}, set(range(22, 37)))
 
     def test_cli_errors(self):
         for args in (["missing.csv"], ["examples"], ["examples/mixed.csv", "--window-seconds", "0"]):
@@ -75,17 +77,20 @@ class IntegrationTests(unittest.TestCase):
                         self.assertIn("Detected incidents: 2", result.stdout)
 
     def test_type_filter(self):
-        for types in (("single_large",), ("sustained",), ("single_large", "sustained")):
+        for types, shown in ((("single_large",), 1), (("sustained",), 1),
+                             (("single_large", "sustained"), 2), (("split",), 0)):
             with self.subTest(types=types), tempfile.TemporaryDirectory() as tmp:
                 report = analyze(ROOT / "examples/office_transfers.tsv", Config(incident_types=types),
                                  output_dir=tmp)
                 self.assertIn("Detected incidents: 2", report)
-                self.assertIn(f"Shown incidents: {len(types)}", report)
-                self.assertEqual(sum(line.startswith("  Types: ") for line in report.splitlines()), len(types))
+                self.assertIn(f"Shown incidents: {shown}", report)
+                self.assertEqual(sum(line.startswith("  Types: ") for line in report.splitlines()), shown)
                 exported = json.loads((Path(tmp) / "incidents.json").read_text())
                 self.assertEqual(exported["metadata"]["detected_incidents"], 2)
-                self.assertEqual(exported["metadata"]["shown_incidents"], len(types))
-                self.assertEqual({kind for row in exported["incidents"] for kind in row["types"]}, set(types))
+                self.assertEqual(exported["metadata"]["shown_incidents"], shown)
+                self.assertEqual({kind for row in exported["incidents"] for kind in row["types"]}, set(types) if shown else set())
+                if not shown:
+                    self.assertIn("No incidents match the selected types.", report)
                 self.assertEqual(len(read_tsv(Path(tmp) / "incidents.tsv")), 2)
 
     def test_type_filter_cli(self):

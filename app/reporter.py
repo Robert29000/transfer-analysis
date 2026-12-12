@@ -38,6 +38,10 @@ def describe_reason(code, config):
     if code == "REPEATED_TRANSFER":
         return (f"At least {config.min_count} transfers each > {format_bytes(config.repeated_bytes)} "
                 f"within {config.window_seconds} seconds, same directional pair")
+    if code == "SPLIT_TRANSFER":
+        return (f"At least {config.split_min_count} positive parts each < {format_bytes(config.split_part_bytes)} "
+                f"within {config.split_window_seconds} seconds, totaling > {format_bytes(config.split_total_bytes)}, "
+                "same directional pair")
     return code
 
 def describe_range(config):
@@ -106,6 +110,9 @@ def build_report(input_path, stats, config, baseline, suspicious, incidents, rec
              f"Large transfer: >= {format_bytes(config.large_bytes)}",
              f"Repeated transfer: > {format_bytes(config.repeated_bytes)}",
              f"Minimum count: {config.min_count}", f"Window: {config.window_seconds} seconds",
+             f"Split parts: 0 < size < {format_bytes(config.split_part_bytes)}",
+             f"Split total: > {format_bytes(config.split_total_bytes)}",
+             f"Split minimum count: {config.split_min_count}", f"Split window: {config.split_window_seconds} seconds",
              f"Incident merging gap: {config.merge_gap_seconds} seconds",
              f"Incident types shown: {', '.join(config.incident_types)}", "",
              "BASELINE (observed behavior; context only)", 

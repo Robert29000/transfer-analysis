@@ -115,15 +115,19 @@ def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None)
         work = Path(directory)
         transfers = work / "transfers.tsv"
         windows = work / "windows.tsv"
+        split_windows = work / "split_windows.tsv"
         baseline = work / "baseline.tsv"
         suspicious = work / "suspicious.tsv"
         incidents = work / "incidents.tsv"
         write_transfers(records, transfers)
         write_windows(records, windows, config.window_seconds)
+        write_windows(records, split_windows, config.split_window_seconds)
 
         baseline_key = get_baseline_key(transfers, config)
         get_baseline(baseline_key, transfers, config, baseline)
-        run_script("detector.sh", [transfers, windows, config.large_bytes, config.repeated_bytes, config.min_count], suspicious)
+        run_script("detector.sh", [transfers, windows, config.large_bytes, config.repeated_bytes, config.min_count,
+                                   split_windows, config.split_part_bytes, config.split_total_bytes,
+                                   config.split_min_count], suspicious)
         run_script("incidents.sh", [suspicious, config.merge_gap_seconds], incidents)
 
         suspicious_rows, incident_rows = read_tsv(suspicious), read_tsv(incidents)
@@ -132,12 +136,14 @@ def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None)
             output_dir = Path(output_dir)
             output_dir.mkdir(parents=True, exist_ok=True)
             # Never overwrite the raw input, even if it uses a canonical filename.
-            if any((output_dir / name).resolve() == Path(input_path).resolve() for name in ("transfers.tsv", "windows.tsv", "baseline.tsv", "suspicious.tsv", "incidents.tsv", "report.txt", "incidents.json")):
+            output_names = ("transfers.tsv", "windows.tsv", "split_windows.tsv", "baseline.tsv",
+                            "suspicious.tsv", "incidents.tsv", "report.txt", "incidents.json")
+            if any((output_dir / name).resolve() == input_path for name in output_names):
                 raise ValueError("Output directory would overwrite the input file")
 
             incident_report = build_incident_report(input_path, stats, config, records, suspicious_rows, incident_rows)
 
-            for file in (transfers, windows, baseline, suspicious, incidents):
+            for file in (transfers, windows, split_windows, baseline, suspicious, incidents):
                 shutil.copyfile(file, output_dir / file.name)
             (output_dir / "report.txt").write_text(report, encoding="utf-8")
             (output_dir / "incidents.json").write_text(incident_report, encoding="utf-8")
@@ -154,6 +160,10 @@ def main(argv=None):
     parser.add_argument("--min-count", type=int, default=3)
     parser.add_argument("--window-seconds", type=int, default=600)
     parser.add_argument("--merge-gap-seconds", type=int, default=600)
+    parser.add_argument("--split-part-bytes", type=int, default=30_000_000, help="Exclusive upper size limit for a split part")
+    parser.add_argument("--split-total-bytes", type=int, default=50_000_000, help="Split window must exceed this total size")
+    parser.add_argument("--split-min-count", type=int, default=10, help="Minimum parts in a split window")
+    parser.add_argument("--split-window-seconds", type=int, default=300, help="Split detection window size")
     parser.add_argument("--types", nargs="+", choices=INCIDENT_TYPES, default=INCIDENT_TYPES,
                         help="Incident types to show (default: all)")
     parser.add_argument("--timeline-seconds", type=int, default=600, help="Timeline window size in seconds (default: 600)")
@@ -178,7 +188,9 @@ def main(argv=None):
                         min_count=args.min_count, window_seconds=args.window_seconds,
                         merge_gap_seconds=args.merge_gap_seconds, start_time=rerun_options['start_time'],
                         end_time=rerun_options['end_time'], timeline_seconds=args.timeline_seconds,
-                        incident_types=tuple(args.types))
+                        incident_types=tuple(args.types), split_part_bytes=args.split_part_bytes,
+                        split_total_bytes=args.split_total_bytes, split_min_count=args.split_min_count,
+                        split_window_seconds=args.split_window_seconds)
         TOOL_WORKING_DIR.mkdir(exist_ok=True)
         report = analyze(args.input, config, {"csv": ",", "tsv": "\t", None: None}[args.delimiter], args.size_unit, args.output_dir)
 
