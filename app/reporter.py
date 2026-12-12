@@ -91,7 +91,7 @@ def describe_timeline(config, records, suspicious):
     return lines
 
 
-def build_report(input_path, stats, config, baseline, suspicious, incidents, records):
+def build_report(input_path, stats, config, baseline, suspicious, incidents, records, rerun_lines=None):
     lines = ["TRANSFER ANALYSIS REPORT", f"Input: {input_path}",
              f"Total records: {stats.total}", f"Valid transfers: {stats.valid}",
              f"Skipped invalid records: {stats.invalid}", f"Suspicious transfers: {len(suspicious)}",
@@ -99,7 +99,7 @@ def build_report(input_path, stats, config, baseline, suspicious, incidents, rec
              f"Large transfer: >= {format_bytes(config.large_bytes)}",
              f"Repeated transfer: > {format_bytes(config.repeated_bytes)}",
              f"Minimum count: {config.min_count}", f"Window: {config.window_seconds} seconds",
-             f"Incident merging gap: {config.merge_gap_seconds} seconds", "",
+             f"Incident merging gap: {config.merge_gap_seconds} seconds", *(rerun_lines or []), "",
              "BASELINE (observed behavior; context only)", 
              f"Baseline time range: {describe_range(config)}"]
     for row in baseline:
