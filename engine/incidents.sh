@@ -23,15 +23,22 @@ awk 'NR > 1 { sub(/\r$/, ""); print }' < "$input" |
 BEGIN {
     OFS = "\t"
     print "incident_id", "source", "destination", "start_time", \
-        "end_time", "transfer_count", "total_bytes", "reasons", "transfer_ids"
+        "end_time", "transfer_count", "total_bytes", "reasons", "transfer_ids", "types"
 }
 
 # Finish the previous incident, if one exists.
-function emit() {
-    if (count > 0)
+function emit(    types) {
+    if (count > 0) {
+        types = ""
+        if ("LARGE_TRANSFER" in reason_seen) types = "single_large"
+        if ("REPEATED_TRANSFER" in reason_seen) {
+            if (types != "") types = types ";"
+            types = types "sustained"
+        }
         print incident_id, src, dst, sprintf("%.0f", start_time), \
             sprintf("%.0f", end_time), count, sprintf("%.0f", total), \
-            reasons, transfer_ids
+            reasons, transfer_ids, types
+    }
 }
 
 # Reset the state for a new incident.

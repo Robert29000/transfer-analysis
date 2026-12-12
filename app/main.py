@@ -11,7 +11,7 @@ import json
 
 from parsing.parser import parse_transfers, write_transfers
 from parsing.validator import UNITS
-from grouping.config import Config
+from grouping.config import Config, INCIDENT_TYPES
 from grouping.window import write_windows
 from .reporter import read_tsv, build_report, build_incident_report
 
@@ -154,6 +154,8 @@ def main(argv=None):
     parser.add_argument("--min-count", type=int, default=3)
     parser.add_argument("--window-seconds", type=int, default=600)
     parser.add_argument("--merge-gap-seconds", type=int, default=600)
+    parser.add_argument("--types", nargs="+", choices=INCIDENT_TYPES, default=INCIDENT_TYPES,
+                        help="Incident types to show (default: all)")
     parser.add_argument("--timeline-seconds", type=int, default=600, help="Timeline window size in seconds (default: 600)")
     parser.add_argument("--delimiter", choices=["csv", "tsv"], help="Override automatic delimiter detection")
     parser.add_argument("--size-unit", type=str.upper, choices=sorted(UNITS), help="Unit for unlabeled numeric sizes")
@@ -172,7 +174,11 @@ def main(argv=None):
     try:
         rerun_options = get_rerun_options(args)
 
-        config = Config(args.large_bytes, args.repeated_bytes, args.min_count, args.window_seconds, args.merge_gap_seconds, rerun_options['start_time'], rerun_options['end_time'], args.timeline_seconds)
+        config = Config(large_bytes=args.large_bytes, repeated_bytes=args.repeated_bytes,
+                        min_count=args.min_count, window_seconds=args.window_seconds,
+                        merge_gap_seconds=args.merge_gap_seconds, start_time=rerun_options['start_time'],
+                        end_time=rerun_options['end_time'], timeline_seconds=args.timeline_seconds,
+                        incident_types=tuple(args.types))
         TOOL_WORKING_DIR.mkdir(exist_ok=True)
         report = analyze(args.input, config, {"csv": ",", "tsv": "\t", None: None}[args.delimiter], args.size_unit, args.output_dir)
 

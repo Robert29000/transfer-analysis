@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import sys
@@ -28,12 +29,14 @@ class IntegrationTests(unittest.TestCase):
         suspicious, incidents = self.run_example("mixed.csv", 10, 4, 4, 2)
         self.assertEqual({int(r["id"]) for r in suspicious}, {3, 4, 5, 6})
         self.assertEqual(int(incidents[0]["total_bytes"]), 165000000)
+        self.assertEqual([row["types"] for row in incidents], ["sustained", "single_large"])
 
     def test_boundaries(self):
         suspicious, incidents = self.run_example("boundaries.csv", 13, 0, 6, 3)
         self.assertEqual({int(r["id"]) for r in suspicious}, {1, 2, 3, 5, 6, 7})
         self.assertEqual(suspicious[0]["reasons"], "LARGE_TRANSFER;REPEATED_TRANSFER")
         self.assertEqual(int(incidents[0]["end_time"]), 600)
+        self.assertEqual(incidents[0]["types"], "single_large;sustained")
 
     def test_normal_and_empty(self):
         self.run_example("normal.csv", 6, 0, 0, 0)
@@ -70,6 +73,32 @@ class IntegrationTests(unittest.TestCase):
                         self.assertIn(f"Input: {path}", result.stdout)
                         self.assertIn("Valid transfers: 4", result.stdout)
                         self.assertIn("Detected incidents: 2", result.stdout)
+
+    def test_type_filter(self):
+        for types in (("single_large",), ("sustained",), ("single_large", "sustained")):
+            with self.subTest(types=types), tempfile.TemporaryDirectory() as tmp:
+                report = analyze(ROOT / "examples/office_transfers.tsv", Config(incident_types=types),
+                                 output_dir=tmp)
+                self.assertIn("Detected incidents: 2", report)
+                self.assertIn(f"Shown incidents: {len(types)}", report)
+                self.assertEqual(sum(line.startswith("  Types: ") for line in report.splitlines()), len(types))
+                exported = json.loads((Path(tmp) / "incidents.json").read_text())
+                self.assertEqual(exported["metadata"]["detected_incidents"], 2)
+                self.assertEqual(exported["metadata"]["shown_incidents"], len(types))
+                self.assertEqual({kind for row in exported["incidents"] for kind in row["types"]}, set(types))
+                self.assertEqual(len(read_tsv(Path(tmp) / "incidents.tsv")), 2)
+
+    def test_type_filter_cli(self):
+        result = subprocess.run(["bash", str(ROOT / "analyze.sh"), "--summary",
+                                 "examples/office_transfers.tsv", "--types", "sustained"],
+                                cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Detected incidents: 2", result.stdout)
+        self.assertIn("Shown incidents: 1", result.stdout)
+        result = subprocess.run([sys.executable, "-m", "app.main", "examples/office_transfers.tsv",
+                                 "--types", "unknown"], cwd=ROOT, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("invalid choice", result.stderr)
 
     def test_wrapper(self):
         result = subprocess.run(["bash", str(ROOT / "analyze.sh"), str(ROOT / "examples/normal.csv")], cwd="/tmp", capture_output=True, text=True)

@@ -2,6 +2,8 @@
 from dataclasses import dataclass
 import time
 
+INCIDENT_TYPES = ("single_large", "sustained")
+
 
 @dataclass(frozen=True)
 class Config:
@@ -13,6 +15,7 @@ class Config:
     start_time: int = 0
     end_time: int = 0
     timeline_seconds: int = 600
+    incident_types: tuple[str, ...] = INCIDENT_TYPES
 
     def __post_init__(self):
         for name in ("large_bytes", "repeated_bytes", "min_count", "window_seconds", "merge_gap_seconds", "timeline_seconds"):
@@ -23,6 +26,8 @@ class Config:
             raise ValueError("min_count, window_seconds and timeline_seconds must be positive")
         if max(self.large_bytes, self.repeated_bytes, self.merge_gap_seconds, self.window_seconds) > 2**53 - 1:
             raise ValueError("Configuration exceeds exact integer range of awk")
+        if not self.incident_types or any(kind not in INCIDENT_TYPES for kind in self.incident_types):
+            raise ValueError(f"incident_types must contain one or more of: {', '.join(INCIDENT_TYPES)}")
 
         if self.start_time !=0 or self.end_time != 0:
             if self.end_time != 0 and self.start_time >= self.end_time:

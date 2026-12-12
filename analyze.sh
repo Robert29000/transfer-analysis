@@ -9,7 +9,7 @@ export PYTHONPATH="$root${PYTHONPATH:+:$PYTHONPATH}"
 # Optional report-only filter. It never filters input transfers.
 if [[ ${1:-} == --summary ]]; then
     shift
-    python3 -m app.main "$@" | grep -E '^(Total records:|Valid transfers:|Skipped invalid records:|Suspicious transfers:|Detected incidents:)'
+    python3 -m app.main "$@" | grep -E '^(Total records:|Valid transfers:|Skipped invalid records:|Suspicious transfers:|Detected incidents:|Shown incidents:)'
 else
     exec python3 -m app.main "$@"
 fi

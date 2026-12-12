@@ -39,6 +39,7 @@ Short summary only:
     --min-count N           default 3
     --window-seconds N      default 600
     --merge-gap-seconds N   default 600
+    --types TYPE [TYPE ...] show selected incident types; default all
     --timeline-seconds N    timeline window size; default 600
     --delimiter csv|tsv     override automatic delimiter detection
     --size-unit UNIT        unit for sizes without a unit (B, KB, MB, GB, TB, KIB, MIB, GIB, TIB)
@@ -47,6 +48,23 @@ Short summary only:
 - `incidents.json` is the incident export: run metadata (input file, counts,
   configuration) and each incident with its full transfers (id, timestamp,
   source, destination, size_bytes). Times are Unix seconds; sizes are bytes.
+
+Incident types:
+
+- `single_large`: an individual transfer of at least `--large-bytes` (default 1 GB).
+- `sustained`: at least `--min-count` transfers, each over `--repeated-bytes`,
+  between the same directional pair within `--window-seconds` (default 3 over
+  30 MB within 10 minutes). Nearby flagged transfers are merged into one incident.
+
+An incident keeps every matching type. Choose which incidents appear in the
+report and JSON export with:
+
+    bash analyze.sh examples/office_transfers.tsv --types sustained
+    bash analyze.sh examples/office_transfers.tsv --types single_large sustained
+
+An incident is shown if any of its types is selected. `Detected incidents` counts
+all detections; `Shown incidents` counts the selection. Intermediate TSV files
+and the timeline retain all detections.
 
 Rerun options (saved between runs):
 
@@ -125,7 +143,7 @@ All files are tab-separated, with a header row.
 | windows.tsv | window_id, transfer_id |
 | baseline.tsv | scope, source, destination, transfer_count, total_bytes, mean_bytes, median_bytes, min_bytes, max_bytes, transfers_per_hour |
 | suspicious.tsv | id, timestamp, source, destination, size_bytes, reasons |
-| incidents.tsv | incident_id, source, destination, start_time, end_time, transfer_count, total_bytes, reasons, transfer_ids |
+| incidents.tsv | incident_id, source, destination, start_time, end_time, transfer_count, total_bytes, reasons, transfer_ids, types |
 
 - `id` is the row number in the input file (first data row = 1).
 - Timestamps are Unix epoch seconds (UTC); sizes are whole bytes.
