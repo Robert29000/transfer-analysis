@@ -114,7 +114,7 @@ def build_report(input_path, stats, config, baseline, suspicious, incidents, rec
              f"Split total: > {format_bytes(config.split_total_bytes)}",
              f"Split minimum count: {config.split_min_count}", f"Split window: {config.split_window_seconds} seconds",
              f"Incident merging gap: {config.merge_gap_seconds} seconds",
-             f"Incident types shown: {', '.join(config.incident_types)}", "",
+             f"Incident types shown: {', '.join(config.incident_types)}", *(rerun_lines or []), "",
              "BASELINE (observed behavior; context only)", 
              f"Baseline time range: {describe_range(config)}"]
     for row in baseline:

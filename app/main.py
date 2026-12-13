@@ -159,7 +159,7 @@ def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None,
             # Only new incidents and incidents with new evidence are flagged.
             reported_rows = [row for row, status, _ in results if status != seen_incidents.SKIPPED]
             rerun_lines = seen_incidents.describe(results, state_file)
-        report = build_report(input_path, stats, config, read_tsv(baseline), suspicious_rows, incident_rows, records, reported_rows, rerun_lines)
+        report = build_report(input_path, stats, config, read_tsv(baseline), suspicious_rows, reported_rows, records, rerun_lines)
 
         if output_dir is not None:
             output_dir = Path(output_dir)
