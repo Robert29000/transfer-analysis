@@ -16,6 +16,8 @@ from grouping.window import write_windows
 from .reporter import read_tsv, build_report, build_incident_report
 from .severity import assign_severity
 from .clustering import cluster_incidents
+from rules.lists import load_lists, apply_lists, write_suspicious
+from rerun import seen as seen_incidents
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -25,6 +27,8 @@ CONFIG_FILE_PATH = TOOL_WORKING_DIR / CONFIG_FILE
 
 BASELINE_DIR = TOOL_WORKING_DIR / "baseline-data"
 BASELINE_KEYS_PATH = BASELINE_DIR / "keys.json"
+
+SEEN_INCIDENTS_PATH = TOOL_WORKING_DIR / "seen_incidents.json"
 
 
 def get_saved_config():
@@ -108,10 +112,13 @@ def save_baseline(key, config, baseline):
     BASELINE_KEYS_PATH.write_text(json.dumps(keys, indent=2) + "\n", encoding="utf-8")
 
 
-def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None):
+def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None, lists_path=None, state_file=None):
     input_path = Path(input_path).expanduser().resolve()
     if not input_path.is_file():
         raise ValueError(f"Input is not a file: {input_path}")
+    # Read the lists and the state first, so a broken file stops the run early.
+    lists = load_lists(lists_path) if lists_path is not None else None
+    seen = seen_incidents.load_seen(state_file) if state_file is not None else None
     records, stats = parse_transfers(input_path, delimiter, size_unit)
 
     with tempfile.TemporaryDirectory(prefix="transfer-analysis-") as directory:
@@ -133,6 +140,8 @@ def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None)
         run_script("detector.sh", [transfers, windows, config.large_bytes, config.repeated_bytes, config.min_count,
                                    split_windows, config.split_part_bytes, config.split_total_bytes,
                                    config.split_min_count], suspicious)
+        if lists is not None:
+            write_suspicious(apply_lists(read_tsv(suspicious), records, lists), suspicious)
         run_script("incidents.sh", [suspicious, config.merge_gap_seconds], incidents)
 
         suspicious_rows, incident_rows = read_tsv(suspicious), read_tsv(incidents)
@@ -144,7 +153,13 @@ def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None)
         incident_rows = cluster_incidents(incident_rows)
 
 
-        report = build_report(input_path, stats, config, read_tsv(baseline), suspicious_rows, incident_rows, records)
+        reported_rows, rerun_lines = incident_rows, None
+        if seen is not None:
+            results, new_seen = seen_incidents.compare(incident_rows, seen)
+            # Only new incidents and incidents with new evidence are flagged.
+            reported_rows = [row for row, status, _ in results if status != seen_incidents.SKIPPED]
+            rerun_lines = seen_incidents.describe(results, state_file)
+        report = build_report(input_path, stats, config, read_tsv(baseline), suspicious_rows, incident_rows, records, reported_rows, rerun_lines)
 
         if output_dir is not None:
             output_dir = Path(output_dir)
@@ -164,6 +179,8 @@ def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None)
             (output_dir / "incidents.json").write_text(incident_report, encoding="utf-8")
 
         save_baseline(baseline_key, config, baseline)
+        if seen is not None:
+            seen_incidents.save_seen(state_file, new_seen)
         return report
 
 
@@ -194,6 +211,10 @@ def main(argv=None):
 
 
     parser.add_argument("--refresh", action="store_true", help="Replace saved rerun options with the values given now (omitted ones are cleared)")
+    parser.add_argument("--lists", type=Path, help="JSON file with an allowlist and a blocklist (endpoints or directions)")
+    parser.add_argument("--state-file", type=Path, default=SEEN_INCIDENTS_PATH,
+                        help=f"Where reported incidents are kept between runs (default: {SEEN_INCIDENTS_PATH})")
+    parser.add_argument("--reset-state", action="store_true", help="Forget reported incidents and flag everything again")
 
     args = parser.parse_args(argv)
     try:
@@ -207,7 +228,10 @@ def main(argv=None):
                         split_total_bytes=args.split_total_bytes, split_min_count=args.split_min_count,
                         split_window_seconds=args.split_window_seconds)
         TOOL_WORKING_DIR.mkdir(exist_ok=True)
-        report = analyze(args.input, config, {"csv": ",", "tsv": "\t", None: None}[args.delimiter], args.size_unit, args.output_dir)
+        if args.reset_state:
+            args.state_file.unlink(missing_ok=True)
+        report = analyze(args.input, config, {"csv": ",", "tsv": "\t", None: None}[args.delimiter], args.size_unit, args.output_dir,
+                         args.lists, args.state_file)
 
         save_rerun_options(rerun_options)
     except (OSError, ValueError, RuntimeError, csv.Error) as exc:

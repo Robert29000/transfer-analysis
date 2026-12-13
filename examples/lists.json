@@ -1,0 +1,10 @@
+{
+  "allowlist": {
+    "endpoints": ["backup.internal"],
+    "directions": ["A -> B"]
+  },
+  "blocklist": {
+    "endpoints": ["203.0.113.66"],
+    "directions": ["A -> C"]
+  }
+}

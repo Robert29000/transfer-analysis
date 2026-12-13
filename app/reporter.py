@@ -100,7 +100,7 @@ def describe_timeline(config, records, suspicious):
     return lines
 
 
-def build_report(input_path, stats, config, baseline, suspicious, incidents, records):
+def build_report(input_path, stats, config, baseline, suspicious, incidents, records, rerun_lines=None):
     selected = select_incidents(incidents, config.incident_types)
     lines = ["TRANSFER ANALYSIS REPORT", f"Input: {input_path}",
              f"Total records: {stats.total}", f"Valid transfers: {stats.valid}",
