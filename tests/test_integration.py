@@ -69,7 +69,8 @@ class IntegrationTests(unittest.TestCase):
             for command in commands:
                 for input_path in (path, path.relative_to(tmp)):
                     with self.subTest(command=command, input_path=input_path):
-                        result = subprocess.run([*command, str(input_path)], cwd=tmp, env=env,
+                        # Each run starts with no reported incidents (Task 10 state).
+                        result = subprocess.run([*command, str(input_path), "--reset-state"], cwd=tmp, env=env,
                                                 capture_output=True, text=True)
                         self.assertEqual(result.returncode, 0, result.stderr)
                         self.assertIn(f"Input: {path.resolve()}", result.stdout)
@@ -94,9 +95,12 @@ class IntegrationTests(unittest.TestCase):
                 self.assertEqual(len(read_tsv(Path(tmp) / "incidents.tsv")), 2)
 
     def test_type_filter_cli(self):
-        result = subprocess.run(["bash", str(ROOT / "analyze.sh"), "--summary",
-                                 "examples/office_transfers.tsv", "--types", "sustained"],
-                                cwd=ROOT, capture_output=True, text=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            # A fresh state file, so incidents reported by earlier runs are not skipped.
+            result = subprocess.run(["bash", str(ROOT / "analyze.sh"), "--summary",
+                                     "examples/office_transfers.tsv", "--types", "sustained",
+                                     "--state-file", str(Path(tmp) / "seen.json")],
+                                    cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Detected incidents: 2", result.stdout)
         self.assertIn("Shown incidents: 1", result.stdout)

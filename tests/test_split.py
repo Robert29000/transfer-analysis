@@ -79,12 +79,14 @@ class SplitTests(unittest.TestCase):
         self.assertIn("Reason: At least 10 positive parts", report)
 
     def test_custom_cli(self):
-        result = subprocess.run(["bash", str(ROOT / "analyze.sh"), "--summary",
-                                 "examples/split_transfers.csv", "--types", "split",
-                                 "--window-seconds", "1", "--split-part-bytes", "7000000",
-                                 "--split-total-bytes", "10000000", "--split-min-count", "3",
-                                 "--split-window-seconds", "60"],
-                                cwd=ROOT, capture_output=True, text=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            # A fresh state file, so incidents reported by earlier runs are not skipped.
+            result = subprocess.run(["bash", str(ROOT / "analyze.sh"), "--summary",
+                                     "examples/split_transfers.csv", "--types", "split",
+                                     "--window-seconds", "1", "--split-part-bytes", "7000000",
+                                     "--split-total-bytes", "10000000", "--split-min-count", "3",
+                                     "--split-window-seconds", "60", "--state-file", str(Path(tmp) / "seen.json")],
+                                    cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Suspicious transfers: 9", result.stdout)
         self.assertIn("Detected incidents: 1", result.stdout)
