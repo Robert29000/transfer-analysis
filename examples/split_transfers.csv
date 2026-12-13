@@ -1,0 +1,11 @@
+timestamp,source,destination,size
+2026-12-01T10:00:00Z,workstation,external,6 MB
+2026-12-01T10:00:30Z,workstation,external,6 MB
+2026-12-01T10:01:00Z,workstation,external,6 MB
+2026-12-01T10:01:30Z,workstation,external,6 MB
+2026-12-01T10:02:00Z,workstation,external,6 MB
+2026-12-01T10:02:30Z,workstation,external,6 MB
+2026-12-01T10:03:00Z,workstation,external,6 MB
+2026-12-01T10:03:30Z,workstation,external,6 MB
+2026-12-01T10:04:00Z,workstation,external,6 MB
+2026-12-01T10:05:00Z,workstation,external,6 MB
