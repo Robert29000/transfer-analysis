@@ -39,6 +39,10 @@ function emit(    types) {
             if (types != "") types = types ";"
             types = types "split"
         }
+        if ("BLOCKLISTED" in reason_seen) {
+            if (types != "") types = types ";"
+            types = types "blocklisted"
+        }
         print incident_id, src, dst, sprintf("%.0f", start_time), \
             sprintf("%.0f", end_time), count, sprintf("%.0f", total), \
             reasons, transfer_ids, types

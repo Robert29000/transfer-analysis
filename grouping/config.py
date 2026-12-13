@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 import time
 
-INCIDENT_TYPES = ("single_large", "sustained", "split")
+INCIDENT_TYPES = ("single_large", "sustained", "split", "blocklisted")
 
 
 @dataclass(frozen=True)

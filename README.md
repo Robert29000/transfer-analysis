@@ -69,6 +69,8 @@ Incident types:
   `--split-part-bytes`, totaling more than `--split-total-bytes` within
   `--split-window-seconds` (default 10 parts under 30 MB totaling over 50 MB
   within 5 minutes).
+- `blocklisted`: a transfer on the blocklist from `--lists` (see "Allowlist and
+  blocklist" below).
 
 Split detection uses sliding windows for each directional pair, separately from
 the sustained rule. The time boundary is inclusive; the part size and total size
@@ -141,7 +143,8 @@ The file looks like this (`examples/lists.json`):
 - A direction is one exact pair, written as `"source -> destination"`. `"A -> B"` does not match `B -> A`.
 - A transfer on the allowlist is never flagged.
 - A transfer on the blocklist is always flagged, with the reason `BLOCKLISTED`.
-  If another rule flagged it too, it keeps that reason as well.
+  If another rule flagged it too, it keeps that reason as well. Its incident gets
+  the type `blocklisted`, so `--types blocklisted` shows only these incidents.
 - If a transfer is on both lists, the blocklist wins.
 - Both lists and both kinds of entry are optional. A wrong file stops the run with an error.
 - The lists change `suspicious.tsv`, so the incidents and the timeline follow them.
