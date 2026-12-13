@@ -72,7 +72,7 @@ class IntegrationTests(unittest.TestCase):
                         result = subprocess.run([*command, str(input_path)], cwd=tmp, env=env,
                                                 capture_output=True, text=True)
                         self.assertEqual(result.returncode, 0, result.stderr)
-                        self.assertIn(f"Input: {path}", result.stdout)
+                        self.assertIn(f"Input: {path.resolve()}", result.stdout)
                         self.assertIn("Valid transfers: 4", result.stdout)
                         self.assertIn("Detected incidents: 2", result.stdout)
 
