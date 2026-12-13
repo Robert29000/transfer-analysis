@@ -14,6 +14,8 @@ from parsing.validator import UNITS
 from grouping.config import Config
 from grouping.window import write_windows
 from .reporter import read_tsv, build_report, build_incident_report
+from .severity import assign_severity
+from .clustering import cluster_incidents
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -108,13 +110,16 @@ def save_baseline(key, config, baseline):
 
 def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None):
     records, stats = parse_transfers(input_path, delimiter, size_unit)
+
     with tempfile.TemporaryDirectory(prefix="transfer-analysis-") as directory:
         work = Path(directory)
+
         transfers = work / "transfers.tsv"
         windows = work / "windows.tsv"
         baseline = work / "baseline.tsv"
         suspicious = work / "suspicious.tsv"
         incidents = work / "incidents.tsv"
+
         write_transfers(records, transfers)
         write_windows(records, windows, config.window_seconds)
 
@@ -124,10 +129,20 @@ def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None)
         run_script("incidents.sh", [suspicious, config.merge_gap_seconds], incidents)
 
         suspicious_rows, incident_rows = read_tsv(suspicious), read_tsv(incidents)
+
+        # Task 4: Assign severity scores.
+        incident_rows = assign_severity(incident_rows)
+
+        # Task 5: Group similar incidents into clusters.
+        incident_rows = cluster_incidents(incident_rows)
+
+
         report = build_report(input_path, stats, config, read_tsv(baseline), suspicious_rows, incident_rows, records)
+
         if output_dir is not None:
             output_dir = Path(output_dir)
             output_dir.mkdir(parents=True, exist_ok=True)
+
             # Never overwrite the raw input, even if it uses a canonical filename.
             if any((output_dir / name).resolve() == Path(input_path).resolve() for name in ("transfers.tsv", "windows.tsv", "baseline.tsv", "suspicious.tsv", "incidents.tsv", "report.txt", "incidents.json")):
                 raise ValueError("Output directory would overwrite the input file")
