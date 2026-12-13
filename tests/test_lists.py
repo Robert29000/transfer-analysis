@@ -70,3 +70,16 @@ class ListsTests(unittest.TestCase):
             lists = self.write(tmp, {"allowlist": {"directions": ["A -> B"]}})
             analyze(ROOT / "examples" / "mixed.csv", Config(), output_dir=tmp, lists_path=lists)
             self.assertEqual([int(r["id"]) for r in read_tsv(Path(tmp) / "suspicious.tsv")], [6])
+
+    def test_blocklist_only_incident_is_shown(self):
+        # A -> C is flagged only by the blocklist, so its only type is blocklisted.
+        with tempfile.TemporaryDirectory() as tmp:
+            lists = self.write(tmp, {"blocklist": {"directions": ["A -> C"]}})
+            for types, shown in ((Config().incident_types, True), (("blocklisted",), True), (("sustained",), False)):
+                with self.subTest(types=types):
+                    report = analyze(ROOT / "examples" / "mixed.csv", Config(incident_types=types),
+                                     output_dir=tmp, lists_path=lists)
+                    self.assertEqual("Incident 2: A -> C" in report, shown)
+                    exported = json.loads((Path(tmp) / "incidents.json").read_text())["incidents"]
+                    blocked = [i for i in exported if (i["source"], i["destination"]) == ("A", "C")]
+                    self.assertEqual([i["types"] for i in blocked], [["blocklisted"]] if shown else [])
