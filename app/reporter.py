@@ -144,6 +144,7 @@ def build_incident_report(input_path, stats, config, records, suspicious, incide
                "start_time": int(row["start_time"]), "end_time": int(row["end_time"]),
                "duration_seconds": int(row["end_time"]) - int(row["start_time"]),
                "transfer_count": int(row["transfer_count"]), "total_bytes": int(row["total_bytes"]),
+               "severity_level": row["severity_level"], "severity_score": row["severity_score"],
                "reasons": row["reasons"].split(";"),
                "transfers": [records_by_id[int(transfer_id)] for transfer_id in row["transfer_ids"].split(",")]}
               for row in incidents]

@@ -36,8 +36,10 @@ Short summary only:
     --output-dir DIR        save all intermediate TSV files, report.txt and incidents.json
 
 - `incidents.json` is the incident export: run metadata (input file, counts,
-  configuration) and each incident with its full transfers (id, timestamp,
-  source, destination, size_bytes). Times are Unix seconds; sizes are bytes.
+  configuration) and each incident with its severity (`severity_level` LOW,
+  MEDIUM or HIGH and `severity_score` 0-100) and its full transfers (id,
+  timestamp, source, destination, size_bytes). Times are Unix seconds; sizes
+  are bytes.
 
 Rerun options (saved between runs):
 
