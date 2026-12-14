@@ -25,8 +25,8 @@ class ClusteringTests(unittest.TestCase):
             {
                 "source": "A",
                 "destination": "B",
-                "start_time": "2000",
-                "end_time": "2010",
+                "start_time": "200000",
+                "end_time": "200010",
                 "total_bytes": "100000000",
             },
             {

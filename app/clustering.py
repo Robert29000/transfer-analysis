@@ -53,7 +53,7 @@ def _similar(first, second, max_time_gap, size_tolerance):
 
 def cluster_incidents(
     incidents,
-    max_time_gap=600,
+    max_time_gap=172800,
     size_tolerance=0.25
 ):
     """
