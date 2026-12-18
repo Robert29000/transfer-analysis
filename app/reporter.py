@@ -3,6 +3,7 @@ import csv
 from dataclasses import asdict
 from datetime import datetime, timezone
 from decimal import Decimal
+from .explanations import explain_incident
 import json
 
 from grouping.window import create_windows
@@ -145,6 +146,13 @@ def build_report(input_path, stats, config, baseline, suspicious, incidents, rec
                       f"  Cluster: {row['cluster_id'] or 'Unclustered'}",
                       f"  Cluster size: {row['cluster_size']}"])
         lines.extend(f"  Reason: {describe_reason(code, config)}" for code in row["reasons"].split(";"))
+        evidence = explain_incident(row, records, config, baseline)
+
+        lines.append("  EVIDENCE AND BASELINE COMPARISON:")
+        lines.extend(
+            "    " + line
+            for line in json.dumps(evidence, indent=2).splitlines()
+        )
     lines.extend(describe_timeline(config, records, suspicious))
     lines.extend(["", "Flags are rule matches only, not confirmed problems."])
     return "\n".join(lines) + "\n"

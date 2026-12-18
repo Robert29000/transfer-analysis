@@ -14,6 +14,7 @@ from parsing.validator import UNITS
 from grouping.config import Config, INCIDENT_TYPES
 from grouping.window import write_windows
 from .reporter import read_tsv, build_report, build_incident_report
+from .investigation import investigate_incidents
 from .severity import assign_severity
 from .clustering import cluster_incidents
 from rules.lists import load_lists, apply_lists, write_suspicious
@@ -112,7 +113,7 @@ def save_baseline(key, config, baseline):
     BASELINE_KEYS_PATH.write_text(json.dumps(keys, indent=2) + "\n", encoding="utf-8")
 
 
-def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None, lists_path=None, state_file=None):
+def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None, lists_path=None, state_file=None,investigate=False):
     input_path = Path(input_path).expanduser().resolve()
     if not input_path.is_file():
         raise ValueError(f"Input is not a file: {input_path}")
@@ -161,6 +162,9 @@ def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None,
             rerun_lines = seen_incidents.describe(results, state_file)
         report = build_report(input_path, stats, config, read_tsv(baseline), suspicious_rows, reported_rows, records, rerun_lines)
 
+        if investigate:
+            investigate_incidents(incident_rows, records)
+
         if output_dir is not None:
             output_dir = Path(output_dir)
             output_dir.mkdir(parents=True, exist_ok=True)
@@ -203,6 +207,12 @@ def main(argv=None):
     parser.add_argument("--size-unit", type=str.upper, choices=sorted(UNITS), help="Unit for unlabeled numeric sizes")
     parser.add_argument("--output-dir", type=Path, help="Save all intermediate TSVs and report (may contain private data)")
 
+    parser.add_argument(
+        "--investigate",
+        action="store_true",
+        help="Interactively inspect detected incidents",
+    )
+  
     rerun_args = parser.add_argument_group(
         "rerun options",
         "Optional. Rerun the analysis with saved options from previous analyses.")
@@ -231,7 +241,7 @@ def main(argv=None):
         if args.reset_state:
             args.state_file.unlink(missing_ok=True)
         report = analyze(args.input, config, {"csv": ",", "tsv": "\t", None: None}[args.delimiter], args.size_unit, args.output_dir,
-                         args.lists, args.state_file)
+                         args.lists, args.state_file,investigate=args.investigate,)
 
         save_rerun_options(rerun_options)
     except (OSError, ValueError, RuntimeError, csv.Error) as exc:
