@@ -48,6 +48,7 @@ Short summary only:
     --delimiter csv|tsv     override automatic delimiter detection
     --size-unit UNIT        unit for sizes without a unit (B, KB, MB, GB, TB, KIB, MIB, GIB, TIB)
     --output-dir DIR        save all intermediate TSV files, report.txt and incidents.json
+    --evidence-bundle FILE  save the supporting transfers and detector windows as JSON
     --lists FILE            JSON file with an allowlist and a blocklist (see below)
     --state-file FILE       where reported incidents are kept between runs;
                             default .transfer-analysis/seen_incidents.json
@@ -126,6 +127,21 @@ Saved baselines:
 - Saved baselines are never removed automatically. Delete `baseline-data/` to build
   them again, for example after changing `engine/baseline.sh`.
 
+## Evidence bundle
+
+    bash analyze.sh examples/transfers_sample.csv --evidence-bundle output/evidence.json
+
+The bundle records the settings and supporting data for every incident detected
+in the current input, including ones previously reported or hidden by `--types`.
+Every `transfer_ids` entry points to a normalized input row in `transfers`, with
+its rule codes and original row ID. `window_ids` link to the exact sustained and
+split matches, including all qualifying rows even if the merge gap divided them
+into separate incidents. A blocklisted incident includes the matching list entries.
+
+Use `--evidence-bundle` on its own or with `--output-dir`. The bundle contains
+only incident rows and their supporting data. It replaces an earlier bundle at
+the same path.
+
 ## Allowlist and blocklist
 
 Give a JSON file with `--lists`:
@@ -177,6 +193,18 @@ Test it the way the task says, on a copy of a file:
     bash analyze.sh --summary /tmp/copy.csv     # Already reported (skipped): 2
     echo "2026-12-03T10:09:00Z,A,B,70 MB" >> /tmp/copy.csv
     bash analyze.sh --summary /tmp/copy.csv     # Updated incidents: 1
+
+## Repeated activity
+
+The report groups transfers by direction and starts a new burst when the gap
+between transfers exceeds `--merge-gap-seconds`. It lists directions with at
+least two bursts. A burst looks routine when another burst starts about one day
+or one week away (within 30 minutes, using UTC) and none of its transfers was
+flagged. Irregular timing or a flagged transfer makes a burst look suspicious.
+
+These labels describe activity across the input file. Incident rules, type filters,
+and rerun tracking still apply to the incident list. With `--output-dir`, the same
+breakdown is saved under `repeat_patterns` in `incidents.json`.
 
 ## Tests
 

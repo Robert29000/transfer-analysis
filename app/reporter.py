@@ -1,4 +1,5 @@
 """Read machine-readable TSV results and format the final report."""
+from collections import Counter
 import csv
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -101,7 +102,23 @@ def describe_timeline(config, records, suspicious):
     return lines
 
 
-def build_report(input_path, stats, config, baseline, suspicious, incidents, records, rerun_lines=None):
+def describe_repeats(patterns):
+    counts = Counter(burst["classification"] for pattern in patterns for burst in pattern["occurrences"])
+    lines = ["", "REPEATED ACTIVITY",
+             f"Repeated activity: {counts['routine']} routine, {counts['suspicious']} suspicious"]
+    for pattern in patterns:
+        lines.append(f"  {pattern['source']} -> {pattern['destination']}")
+        for burst in pattern["occurrences"]:
+            details = f"{burst['classification']} ({burst['cadence']})"
+            if burst["flag_reasons"]:
+                details += f" [{', '.join(burst['flag_reasons'])}]"
+            lines.append(f"    {format_time(burst['start_time'])}  {details}  "
+                         f"{burst['transfer_count']} transfers  {format_bytes(burst['total_bytes'])}")
+    return lines
+
+
+def build_report(input_path, stats, config, baseline, suspicious, incidents, records,
+                 rerun_lines=None, repeat_patterns=()):
     selected = select_incidents(incidents, config.incident_types)
     lines = ["TRANSFER ANALYSIS REPORT", f"Input: {input_path}",
              f"Total records: {stats.total}", f"Valid transfers: {stats.valid}",
@@ -153,12 +170,13 @@ def build_report(input_path, stats, config, baseline, suspicious, incidents, rec
             "    " + line
             for line in json.dumps(evidence, indent=2).splitlines()
         )
+    lines.extend(describe_repeats(repeat_patterns))
     lines.extend(describe_timeline(config, records, suspicious))
     lines.extend(["", "Flags are rule matches only, not confirmed problems."])
     return "\n".join(lines) + "\n"
 
 
-def build_incident_report(input_path, stats, config, records, suspicious, incidents):
+def build_incident_report(input_path, stats, config, records, suspicious, incidents, repeat_patterns=()):
     selected = select_incidents(incidents, config.incident_types)
     records_by_id = {record["id"]: record for record in records}
     metadata = {"input": str(input_path),
@@ -177,4 +195,4 @@ def build_incident_report(input_path, stats, config, records, suspicious, incide
                "reasons": row["reasons"].split(";"),
                "transfers": [records_by_id[int(transfer_id)] for transfer_id in row["transfer_ids"].split(",")]}
               for row in selected]
-    return json.dumps({"metadata": metadata, "incidents": report}, indent=2) + "\n"
+    return json.dumps({"metadata": metadata, "incidents": report, "repeat_patterns": repeat_patterns}, indent=2) + "\n"
