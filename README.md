@@ -53,6 +53,11 @@ Short summary only:
     --state-file FILE       where reported incidents are kept between runs;
                             default .transfer-analysis/seen_incidents.json
     --reset-state           forget reported incidents and flag everything again
+    --baseline NAME         use the saved baseline NAME instead of building one (Task 1)
+    --save-baseline NAME    save this run's baseline under NAME (Task 1)
+    --list-baselines        list the saved baselines and stop (no input file needed)
+    --delete-baseline NAME  delete the saved baseline NAME and stop
+    --no-save-run           do not keep this run for the interface (Task 8)
 
 - `incidents.json` is the incident export: run metadata (input file, counts,
   configuration) and each incident with its severity (`severity_level` LOW,
@@ -165,6 +170,70 @@ The file looks like this (`examples/lists.json`):
 - Both lists and both kinds of entry are optional. A wrong file stops the run with an error.
 - The lists change `suspicious.tsv`, so the incidents and the timeline follow them.
 
+## Repeated activity
+
+The report groups transfers by direction and starts a new burst when the gap
+between transfers exceeds `--merge-gap-seconds`. It lists directions with at
+least two bursts. A burst looks routine when another burst starts about one day
+or one week away (within 30 minutes, using UTC) and none of its transfers was
+flagged. Irregular timing or a flagged transfer makes a burst look suspicious.
+
+These labels describe activity across the input file. Incident rules, type filters,
+and rerun tracking still apply to the incident list. With `--output-dir`, the same
+breakdown is saved under `repeat_patterns` in `incidents.json`.
+
+## Task 1: several saved baselines
+
+The baseline is the normal behavior of the data: count, total, mean, median,
+min, max and transfers per hour, overall and for each directional pair. A run
+builds it from its own input, as before. Task 1 lets you keep several of them
+under names and choose one for a run, so a new file can be compared with the
+normal behavior of another file or another period.
+
+    bash analyze.sh examples/normal.csv --save-baseline office-normal
+    bash analyze.sh examples/mixed.csv --baseline office-normal
+    bash analyze.sh --list-baselines
+    bash analyze.sh --delete-baseline office-normal
+
+- Names use 1-64 letters, digits, `.`, `-` or `_` and start with a letter or digit,
+  because the name becomes part of a file name (`../x` is refused).
+- Saving under a name that exists replaces it; the report says so.
+- With `--baseline`, the BASELINE section says which saved baseline was used, which
+  file and time range it came from and when it was saved.
+- A chosen baseline changes only the BASELINE section (the comparison values).
+  Detection uses its own thresholds, so the incidents stay the same. The TIMELINE
+  still uses the run's own time range (`--start-time`, `--end-time`).
+- A chosen baseline is not saved again under the key of the new input, because it
+  was not built from that input.
+- `--baseline` and `--save-baseline` cannot be used together: the chosen baseline
+  is already saved.
+- An unknown name, a missing or damaged table, or a broken `names.json` stops the run
+  with an error, instead of quietly building a different baseline.
+- Named baselines are kept in `.transfer-analysis/baseline-data/names.json` and
+  `named-<NAME>.tsv`, next to the automatic ones (`keys.json`), which work as before.
+
+## Task 8: the interface
+
+Every successful run is saved in `.transfer-analysis/runs/<run id>/` (`meta.json`,
+`report.txt`, `incidents.json`), unless you give `--no-save-run`. The last line of the
+report shows the run id. Open the interface from the same folder:
+
+    bash ui.sh                    # or: python3 -m app.ui
+    bash ui.sh --port 9000 --no-browser
+
+It opens http://127.0.0.1:8765 in the browser (Ctrl+C in the terminal stops it).
+
+- Home page: all saved runs, newest first, with the input, baseline and counts. Click a run to select it.
+- Run page: the incident timeline (one bar per incident on a shared time axis, colored by
+  severity; hover for details, click to jump to the incident), the incident table with each
+  incident's transfers, and the full text report with its TIMELINE section.
+- `Download report.txt` and `Download incidents.json` download the files; `Save to folder`
+  copies both to `saved-reports/<run id>/` (change it with `--save-dir`).
+- Standard library only (`http.server`), nothing to install.
+- Security: it listens on 127.0.0.1 only, so other computers cannot open it; all values from
+  the data (file names, endpoints) are HTML-escaped; a run id must match
+  `YYYYMMDDTHHMMSSZ-N`, so a web address cannot reach files outside the runs folder.
+
 ## Task 10: how reruns work
 
 The tool can be run again and again on the same file, or on a bigger copy of it,
@@ -194,21 +263,14 @@ Test it the way the task says, on a copy of a file:
     echo "2026-12-03T10:09:00Z,A,B,70 MB" >> /tmp/copy.csv
     bash analyze.sh --summary /tmp/copy.csv     # Updated incidents: 1
 
-## Repeated activity
-
-The report groups transfers by direction and starts a new burst when the gap
-between transfers exceeds `--merge-gap-seconds`. It lists directions with at
-least two bursts. A burst looks routine when another burst starts about one day
-or one week away (within 30 minutes, using UTC) and none of its transfers was
-flagged. Irregular timing or a flagged transfer makes a burst look suspicious.
-
-These labels describe activity across the input file. Incident rules, type filters,
-and rerun tracking still apply to the incident list. With `--output-dir`, the same
-breakdown is saved under `repeat_patterns` in `incidents.json`.
-
 ## Tests
 
     bash run_tests.sh
+
+- `tests/test_named_baselines.py` (Task 1): name checks, save, replace, list, delete,
+  using a saved baseline, and stopping on an unknown or damaged one.
+- `tests/test_ui.py` (Task 8): saved runs, the timeline, downloads, saving to a folder,
+  and web addresses that try to leave the runs folder.
 
 ## Project layout
 
@@ -227,9 +289,12 @@ breakdown is saved under `repeat_patterns` in `incidents.json`.
     rerun/      marks each incident NEW, UPDATED or skipped
           |
           v
-    app/        command line (main.py) and report (reporter.py)
+    baselines/  named baselines: save, choose, list, delete (Task 1)
+    history/    saved runs (Task 8)
+    app/        command line (main.py), report (reporter.py), interface (ui.py)
 
-- `analyze.sh` is the shell entry point; `app/main.py` is the Python entry point.
+- `analyze.sh` is the shell entry point; `app/main.py` is the Python entry point;
+  `ui.sh` (`app/ui.py`) opens the interface.
 - `tests/` holds the Bash tests (`test_*.sh`) and Python tests (`test_*.py`).
 - `examples/` holds the sample file and small test inputs.
 - `.transfer-analysis/` is created in the folder you run from and is not tracked by git:
@@ -237,6 +302,7 @@ breakdown is saved under `repeat_patterns` in `incidents.json`.
       .transfer-analysis/
         rerun_config.json       saved time range
         seen_incidents.json     reported incidents (Task 10)
+        runs/<run id>/          meta.json, report.txt, incidents.json (Task 8)
         baseline-data/
           keys.json             list of saved baselines
           baseline-<key>.tsv    saved baseline tables, same columns as baseline.tsv

@@ -21,6 +21,8 @@ from .clustering import cluster_incidents
 from .recurrence import find_repeat_patterns
 from rules.lists import load_lists, apply_lists, write_suspicious
 from rerun import seen as seen_incidents
+from baselines import named as named_baselines
+from history import runs as saved_runs
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -34,6 +36,7 @@ BASELINE_KEYS_PATH = BASELINE_DIR / "keys.json"
 SEEN_INCIDENTS_PATH = TOOL_WORKING_DIR / "seen_incidents.json"
 REPORT_FILES = ("transfers.tsv", "windows.tsv", "split_windows.tsv", "baseline.tsv",
                 "suspicious.tsv", "incidents.tsv", "report.txt", "incidents.json")
+RUNS_DIR = TOOL_WORKING_DIR / "runs"
 
 
 def get_saved_config():
@@ -134,12 +137,17 @@ def resolve_evidence_path(path, input_path, output_dir, lists_path, state_file):
 
 
 def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None, lists_path=None,
-            state_file=None,investigate=False, *, evidence_bundle=None, reset_state=False):
+            state_file=None,investigate=False, *, evidence_bundle=None, reset_state=False,
+            *, use_baseline=None, save_baseline_as=None, baseline_dir=BASELINE_DIR, runs_dir=None):
     input_path = Path(input_path).expanduser().resolve()
     if not input_path.is_file():
         raise ValueError(f"Input is not a file: {input_path}")
     if evidence_bundle is not None:
         evidence_bundle = resolve_evidence_path(evidence_bundle, input_path, output_dir, lists_path, state_file)
+    # Task 1: check the names first, so a wrong name stops the run before any work.
+    used_baseline = named_baselines.get_named(baseline_dir, use_baseline) if use_baseline is not None else None
+    if save_baseline_as is not None:
+        named_baselines.check_name(save_baseline_as)
     # Read the lists and the state first, so a broken file stops the run early.
     lists = load_lists(lists_path) if lists_path is not None else None
     seen = None
@@ -162,7 +170,11 @@ def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None,
         write_windows(records, split_windows, config.split_window_seconds)
 
         baseline_key = get_baseline_key(transfers, config)
-        get_baseline(baseline_key, transfers, config, baseline)
+        if use_baseline is not None:
+            # Task 1: compare this input with a saved baseline instead of its own.
+            used_baseline = named_baselines.copy_named(baseline_dir, use_baseline, baseline)
+        else:
+            get_baseline(baseline_key, transfers, config, baseline)
         detector_args = [transfers, windows, config.large_bytes, config.repeated_bytes, config.min_count,
                          split_windows, config.split_part_bytes, config.split_total_bytes, config.split_min_count]
         window_trace = work / "window_evidence.tsv"
@@ -189,10 +201,14 @@ def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None,
             # Only new incidents and incidents with new evidence are flagged.
             reported_rows = [row for row, status, _ in results if status != seen_incidents.SKIPPED]
             rerun_lines = seen_incidents.describe(results, state_file)
-        report = build_report(input_path, stats, config, read_tsv(baseline), suspicious_rows, reported_rows, records, rerun_lines, repeat_patterns)
+        baseline_lines = (named_baselines.describe_used(use_baseline, used_baseline)
+                          if used_baseline is not None else None)
+        report = build_report(input_path, stats, config, read_tsv(baseline), suspicious_rows, reported_rows, records,
+                              rerun_lines, repeat_patterns, baseline_lines)
 
         if investigate:
             investigate_incidents(incident_rows, records)
+        incident_report = build_incident_report(input_path, stats, config, records, suspicious_rows, incident_rows, repeat_patterns)
 
         if output_dir is not None:
             output_dir = Path(output_dir)
@@ -202,8 +218,6 @@ def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None,
             if any((output_dir / name).resolve() == input_path for name in REPORT_FILES):
                 raise ValueError("Output directory would overwrite the input file")
 
-            incident_report = build_incident_report(input_path, stats, config, records, suspicious_rows,
-                                                    incident_rows, repeat_patterns)
 
             for file in (transfers, windows, split_windows, baseline, suspicious, incidents):
                 shutil.copyfile(file, output_dir / file.name)
@@ -215,15 +229,25 @@ def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None,
                                            window_trace, lists)
             write_evidence_bundle(evidence_bundle, bundle)
 
-        save_baseline(baseline_key, config, baseline)
+        if use_baseline is None:
+            # A chosen baseline was not built from these transfers, so it is not saved under their key.
+            save_baseline(baseline_key, config, baseline)
+        if save_baseline_as is not None:
+            replaced = named_baselines.save_named(baseline_dir, save_baseline_as, baseline, config, input_path)
+            report += f"Baseline saved as '{save_baseline_as}'{' (replaced the older one)' if replaced else ''}\n"
         if seen is not None:
             seen_incidents.save_seen(state_file, new_seen)
+        if runs_dir is not None:
+            # Task 8: keep the run so the interface (python3 -m app.ui) can open it.
+            run_id = saved_runs.save_run(runs_dir, input_path, report, incident_report, use_baseline)
+            report += f"Run saved as {run_id}; open it with: bash ui.sh\n"
         return report
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Analyze transfer records in CSV/TSV files")
-    parser.add_argument("input", type=Path, metavar="FILE", help="CSV/TSV file path (relative or absolute)")
+    parser.add_argument("input", type=Path, metavar="FILE", nargs="?",
+                        help="CSV/TSV file path (relative or absolute); not needed with --list-baselines")
     parser.add_argument("--large-bytes", type=int, default=1_000_000_000)
     parser.add_argument("--repeated-bytes", type=int, default=30_000_000)
     parser.add_argument("--min-count", type=int, default=3)
@@ -260,7 +284,30 @@ def main(argv=None):
                         help=f"Where reported incidents are kept between runs (default: {SEEN_INCIDENTS_PATH})")
     parser.add_argument("--reset-state", action="store_true", help="Forget reported incidents and flag everything again")
 
+    baseline_args = parser.add_argument_group("saved baselines (Task 1)")
+    baseline_args.add_argument("--baseline", metavar="NAME", help="Use the saved baseline NAME instead of building one")
+    baseline_args.add_argument("--save-baseline", metavar="NAME", help="Save this run's baseline under NAME")
+    baseline_args.add_argument("--list-baselines", action="store_true", help="List saved baselines and stop")
+    baseline_args.add_argument("--delete-baseline", metavar="NAME", help="Delete the saved baseline NAME and stop")
+    parser.add_argument("--no-save-run", action="store_true",
+                        help="Do not keep this run for the interface (python3 -m app.ui)")
+
     args = parser.parse_args(argv)
+    if args.list_baselines or args.delete_baseline:
+        try:
+            if args.delete_baseline:
+                named_baselines.delete_named(BASELINE_DIR, args.delete_baseline)
+                print(f"Deleted baseline '{args.delete_baseline}'")
+            else:
+                print("\n".join(named_baselines.describe_names(BASELINE_DIR)))
+        except (OSError, ValueError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        return 0
+    if args.input is None:
+        parser.error("the input FILE is required")
+    if args.baseline is not None and args.save_baseline is not None:
+        parser.error("--baseline and --save-baseline cannot be used together: a saved baseline is already saved")
     try:
         rerun_options = get_rerun_options(args)
 
@@ -273,7 +320,8 @@ def main(argv=None):
                         split_window_seconds=args.split_window_seconds)
         TOOL_WORKING_DIR.mkdir(exist_ok=True)
         report = analyze(args.input, config, {"csv": ",", "tsv": "\t", None: None}[args.delimiter], args.size_unit, args.output_dir,
-                         args.lists, args.state_file,investigate=args.investigate, evidence_bundle=args.evidence_bundle, reset_state=args.reset_state)
+                         args.lists, args.state_file,investigate=args.investigate, evidence_bundle=args.evidence_bundle, reset_state=args.reset_state, use_baseline=args.baseline, save_baseline_as=args.save_baseline,
+                         runs_dir=None if args.no_save_run else RUNS_DIR)
 
         save_rerun_options(rerun_options)
     except (OSError, ValueError, RuntimeError, csv.Error) as exc:

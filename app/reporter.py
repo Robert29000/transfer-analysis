@@ -118,7 +118,8 @@ def describe_repeats(patterns):
 
 
 def build_report(input_path, stats, config, baseline, suspicious, incidents, records,
-                 rerun_lines=None, repeat_patterns=()):
+                 rerun_lines=None, repeat_patterns=(),
+                 baseline_lines=None):
     selected = select_incidents(incidents, config.incident_types)
     lines = ["TRANSFER ANALYSIS REPORT", f"Input: {input_path}",
              f"Total records: {stats.total}", f"Valid transfers: {stats.valid}",
@@ -134,7 +135,8 @@ def build_report(input_path, stats, config, baseline, suspicious, incidents, rec
              f"Incident merging gap: {config.merge_gap_seconds} seconds",
              f"Incident types shown: {', '.join(config.incident_types)}", *(rerun_lines or []), "",
              "BASELINE (observed behavior; context only)", 
-             f"Baseline time range: {describe_range(config)}"]
+             # Task 1: a saved baseline describes itself; a built one uses the run's range.
+             *(baseline_lines or [f"Baseline time range: {describe_range(config)}"])]
     for row in baseline:
         label = "Overall" if row["scope"] == "ALL" else f"{row['source']} -> {row['destination']}"
         lines.append(f"{label}: count={row['transfer_count']}; total={format_bytes(row['total_bytes'])}; "
