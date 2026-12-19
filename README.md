@@ -309,6 +309,11 @@ Test it the way the task says, on a copy of a file:
   using a saved baseline, and stopping on an unknown or damaged one.
 - `tests/test_ui.py` (Task 8): saved runs, the timeline, downloads, saving to a folder,
   and web addresses that try to leave the runs folder.
+- `tests/test_samples.py` (Task 9): scenario tests on the stored samples: baseline values
+  and time range, windowing and grouping on the 410-row sample, and severity scores.
+- `tests/test_compare_combine.py` (Task 9): unit and scenario tests for comparing (Task 2)
+  and combining (Task 7) runs, on `examples/mixed.csv` and its changed copy
+  `examples/mixed_changed.csv`.
 
 ## Project layout
 
