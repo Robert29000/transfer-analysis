@@ -212,6 +212,27 @@ normal behavior of another file or another period.
 - Named baselines are kept in `.transfer-analysis/baseline-data/names.json` and
   `named-<NAME>.tsv`, next to the automatic ones (`keys.json`), which work as before.
 
+## Task 2: compare two runs
+
+Compare the incidents of an older and a newer run, for example a file and a copy of
+it with some rows changed:
+
+    cp examples/mixed.csv /tmp/copy.csv
+    bash analyze.sh /tmp/copy.csv
+    echo "2026-12-03T10:09:00Z,A,B,70 MB" >> /tmp/copy.csv
+    bash analyze.sh /tmp/copy.csv
+    python3 -m app.compare                         # the two newest saved runs
+    python3 -m app.compare OLD_RUN_ID NEW_RUN_ID
+
+- OLD and NEW can each be a saved run id (Task 8), a run folder or `--output-dir`
+  folder, or an `incidents.json` file.
+- `NEW`: only in the new run. `RESOLVED`: only in the old run. `RECURRING`: in both,
+  with what changed (transfers, size, severity, new reasons).
+- Two incidents are the same when they have the same source and destination and their
+  time ranges overlap, as in reruns (Task 10). Incident ids and row numbers are not used.
+- It compares the full incident list in `incidents.json`, so incidents skipped by the
+  rerun state are still compared.
+
 ## Task 8: the interface
 
 Every successful run is saved in `.transfer-analysis/runs/<run id>/` (`meta.json`,
@@ -291,7 +312,8 @@ Test it the way the task says, on a copy of a file:
           v
     baselines/  named baselines: save, choose, list, delete (Task 1)
     history/    saved runs (Task 8)
-    app/        command line (main.py), report (reporter.py), interface (ui.py)
+    app/        command line (main.py), report (reporter.py), interface (ui.py),
+                run comparison (compare.py, Task 2)
 
 - `analyze.sh` is the shell entry point; `app/main.py` is the Python entry point;
   `ui.sh` (`app/ui.py`) opens the interface.
