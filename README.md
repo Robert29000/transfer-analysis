@@ -233,6 +233,23 @@ it with some rows changed:
 - It compares the full incident list in `incidents.json`, so incidents skipped by the
   rerun state are still compared.
 
+## Task 7: combine several runs
+
+Merge the results of two or more runs into one report without duplicate incidents:
+
+    python3 -m app.combine RUN_ID_1 RUN_ID_2
+    python3 -m app.combine RUN_ID_1 out/ other/incidents.json --json combined.json
+
+- Each RUN can be a saved run id (Task 8), a run folder or `--output-dir` folder, or an
+  `incidents.json` file, as in Task 2.
+- Incidents are the same when they have the same source and destination and their time
+  ranges overlap. Matches chain, so A = B and B = C give one incident.
+- A combined incident covers the whole time range. Its transfers are deduplicated by
+  time, endpoints and size (row ids change between files), its reasons are joined, and
+  it keeps the highest severity. `Found in` shows which runs and incident ids it came from.
+- The report shows how many incidents all runs had, how many are left and how many
+  duplicates were removed. `--json FILE` also saves the combined incidents with their transfers.
+
 ## Task 8: the interface
 
 Every successful run is saved in `.transfer-analysis/runs/<run id>/` (`meta.json`,
@@ -313,7 +330,7 @@ Test it the way the task says, on a copy of a file:
     baselines/  named baselines: save, choose, list, delete (Task 1)
     history/    saved runs (Task 8)
     app/        command line (main.py), report (reporter.py), interface (ui.py),
-                run comparison (compare.py, Task 2)
+                run comparison (compare.py, Task 2), combined report (combine.py, Task 7)
 
 - `analyze.sh` is the shell entry point; `app/main.py` is the Python entry point;
   `ui.sh` (`app/ui.py`) opens the interface.
