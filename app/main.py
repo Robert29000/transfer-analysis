@@ -16,6 +16,7 @@ from grouping.window import write_windows
 from .reporter import read_tsv, build_report, build_incident_report
 from .severity import assign_severity
 from .clustering import cluster_incidents
+from .recurrence import find_repeat_patterns
 from rules.lists import load_lists, apply_lists, write_suspicious
 from rerun import seen as seen_incidents
 
@@ -145,6 +146,7 @@ def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None,
         run_script("incidents.sh", [suspicious, config.merge_gap_seconds], incidents)
 
         suspicious_rows, incident_rows = read_tsv(suspicious), read_tsv(incidents)
+        repeat_patterns = find_repeat_patterns(records, suspicious_rows, config.merge_gap_seconds)
 
         # Task 4: Assign severity scores.
         incident_rows = assign_severity(incident_rows)
@@ -159,7 +161,8 @@ def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None,
             # Only new incidents and incidents with new evidence are flagged.
             reported_rows = [row for row, status, _ in results if status != seen_incidents.SKIPPED]
             rerun_lines = seen_incidents.describe(results, state_file)
-        report = build_report(input_path, stats, config, read_tsv(baseline), suspicious_rows, reported_rows, records, rerun_lines)
+        report = build_report(input_path, stats, config, read_tsv(baseline), suspicious_rows,
+                              reported_rows, records, rerun_lines, repeat_patterns)
 
         if output_dir is not None:
             output_dir = Path(output_dir)
@@ -171,7 +174,8 @@ def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None,
             if any((output_dir / name).resolve() == input_path for name in output_names):
                 raise ValueError("Output directory would overwrite the input file")
 
-            incident_report = build_incident_report(input_path, stats, config, records, suspicious_rows, incident_rows)
+            incident_report = build_incident_report(input_path, stats, config, records, suspicious_rows,
+                                                    incident_rows, repeat_patterns)
 
             for file in (transfers, windows, split_windows, baseline, suspicious, incidents):
                 shutil.copyfile(file, output_dir / file.name)

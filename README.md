@@ -178,6 +178,18 @@ Test it the way the task says, on a copy of a file:
     echo "2026-12-03T10:09:00Z,A,B,70 MB" >> /tmp/copy.csv
     bash analyze.sh --summary /tmp/copy.csv     # Updated incidents: 1
 
+## Repeated activity
+
+The report groups transfers by direction and starts a new burst when the gap
+between transfers exceeds `--merge-gap-seconds`. It lists directions with at
+least two bursts. A burst looks routine when another burst starts about one day
+or one week away (within 30 minutes, using UTC) and none of its transfers was
+flagged. Irregular timing or a flagged transfer makes a burst look suspicious.
+
+These labels describe activity across the input file. Incident rules, type filters,
+and rerun tracking still apply to the incident list. With `--output-dir`, the same
+breakdown is saved under `repeat_patterns` in `incidents.json`.
+
 ## Tests
 
     bash run_tests.sh
