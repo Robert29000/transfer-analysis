@@ -15,6 +15,7 @@ from grouping.config import Config, INCIDENT_TYPES
 from grouping.window import write_windows
 from .reporter import read_tsv, build_report, build_incident_report
 from .severity import assign_severity
+from .evidence import build_evidence_bundle, write_evidence_bundle
 from .clustering import cluster_incidents
 from .recurrence import find_repeat_patterns
 from rules.lists import load_lists, apply_lists, write_suspicious
@@ -30,6 +31,8 @@ BASELINE_DIR = TOOL_WORKING_DIR / "baseline-data"
 BASELINE_KEYS_PATH = BASELINE_DIR / "keys.json"
 
 SEEN_INCIDENTS_PATH = TOOL_WORKING_DIR / "seen_incidents.json"
+REPORT_FILES = ("transfers.tsv", "windows.tsv", "split_windows.tsv", "baseline.tsv",
+                "suspicious.tsv", "incidents.tsv", "report.txt", "incidents.json")
 
 
 def get_saved_config():
@@ -113,13 +116,34 @@ def save_baseline(key, config, baseline):
     BASELINE_KEYS_PATH.write_text(json.dumps(keys, indent=2) + "\n", encoding="utf-8")
 
 
-def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None, lists_path=None, state_file=None):
+def resolve_evidence_path(path, input_path, output_dir, lists_path, state_file):
+    path = Path(path).expanduser().resolve()
+    protected = [input_path, lists_path, CONFIG_FILE_PATH, TOOL_WORKING_DIR]
+    if state_file is not None:
+        state = Path(state_file)
+        protected.extend((state, state.with_name(state.name + ".tmp")))
+    if output_dir is not None:
+        directory = Path(output_dir)
+        protected.append(directory)
+        protected.extend(directory / name for name in REPORT_FILES)
+    if ((path.exists() and not path.is_file()) or path.is_relative_to(BASELINE_DIR.resolve())
+            or any(Path(other).resolve().is_relative_to(path) for other in protected if other is not None)):
+        raise ValueError(f"Evidence bundle needs a separate file path: {path}")
+    return path
+
+
+def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None, lists_path=None,
+            state_file=None, *, evidence_bundle=None, reset_state=False):
     input_path = Path(input_path).expanduser().resolve()
     if not input_path.is_file():
         raise ValueError(f"Input is not a file: {input_path}")
+    if evidence_bundle is not None:
+        evidence_bundle = resolve_evidence_path(evidence_bundle, input_path, output_dir, lists_path, state_file)
     # Read the lists and the state first, so a broken file stops the run early.
     lists = load_lists(lists_path) if lists_path is not None else None
-    seen = seen_incidents.load_seen(state_file) if state_file is not None else None
+    seen = None
+    if state_file is not None:
+        seen = [] if reset_state else seen_incidents.load_seen(state_file)
     records, stats = parse_transfers(input_path, delimiter, size_unit)
 
     with tempfile.TemporaryDirectory(prefix="transfer-analysis-") as directory:
@@ -138,9 +162,12 @@ def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None,
 
         baseline_key = get_baseline_key(transfers, config)
         get_baseline(baseline_key, transfers, config, baseline)
-        run_script("detector.sh", [transfers, windows, config.large_bytes, config.repeated_bytes, config.min_count,
-                                   split_windows, config.split_part_bytes, config.split_total_bytes,
-                                   config.split_min_count], suspicious)
+        detector_args = [transfers, windows, config.large_bytes, config.repeated_bytes, config.min_count,
+                         split_windows, config.split_part_bytes, config.split_total_bytes, config.split_min_count]
+        window_trace = work / "window_evidence.tsv"
+        if evidence_bundle is not None:
+            detector_args.append(window_trace)
+        run_script("detector.sh", detector_args, suspicious)
         if lists is not None:
             write_suspicious(apply_lists(read_tsv(suspicious), records, lists), suspicious)
         run_script("incidents.sh", [suspicious, config.merge_gap_seconds], incidents)
@@ -169,9 +196,7 @@ def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None,
             output_dir.mkdir(parents=True, exist_ok=True)
 
             # Never overwrite the raw input, even if it uses a canonical filename.
-            output_names = ("transfers.tsv", "windows.tsv", "split_windows.tsv", "baseline.tsv",
-                            "suspicious.tsv", "incidents.tsv", "report.txt", "incidents.json")
-            if any((output_dir / name).resolve() == input_path for name in output_names):
+            if any((output_dir / name).resolve() == input_path for name in REPORT_FILES):
                 raise ValueError("Output directory would overwrite the input file")
 
             incident_report = build_incident_report(input_path, stats, config, records, suspicious_rows,
@@ -181,6 +206,11 @@ def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None,
                 shutil.copyfile(file, output_dir / file.name)
             (output_dir / "report.txt").write_text(report, encoding="utf-8")
             (output_dir / "incidents.json").write_text(incident_report, encoding="utf-8")
+
+        if evidence_bundle is not None:
+            bundle = build_evidence_bundle(input_path, config, records, suspicious_rows, incident_rows,
+                                           window_trace, lists)
+            write_evidence_bundle(evidence_bundle, bundle)
 
         save_baseline(baseline_key, config, baseline)
         if seen is not None:
@@ -206,6 +236,7 @@ def main(argv=None):
     parser.add_argument("--delimiter", choices=["csv", "tsv"], help="Override automatic delimiter detection")
     parser.add_argument("--size-unit", type=str.upper, choices=sorted(UNITS), help="Unit for unlabeled numeric sizes")
     parser.add_argument("--output-dir", type=Path, help="Save all intermediate TSVs and report (may contain private data)")
+    parser.add_argument("--evidence-bundle", type=Path, metavar="FILE", help="Save incident evidence as JSON")
 
     rerun_args = parser.add_argument_group(
         "rerun options",
@@ -232,10 +263,8 @@ def main(argv=None):
                         split_total_bytes=args.split_total_bytes, split_min_count=args.split_min_count,
                         split_window_seconds=args.split_window_seconds)
         TOOL_WORKING_DIR.mkdir(exist_ok=True)
-        if args.reset_state:
-            args.state_file.unlink(missing_ok=True)
         report = analyze(args.input, config, {"csv": ",", "tsv": "\t", None: None}[args.delimiter], args.size_unit, args.output_dir,
-                         args.lists, args.state_file)
+                         args.lists, args.state_file, evidence_bundle=args.evidence_bundle, reset_state=args.reset_state)
 
         save_rerun_options(rerun_options)
     except (OSError, ValueError, RuntimeError, csv.Error) as exc:

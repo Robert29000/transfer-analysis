@@ -14,7 +14,7 @@ check_file() {
     [[ ${header%$'\r'} == "$expected" ]] || die "Invalid header in $file"
 }
 
-[[ $# -eq 5 || $# -eq 9 ]] || die 'Usage: detector.sh <transfers.tsv> <windows.tsv> <large_bytes> <repeated_bytes> <min_count> [split_windows.tsv split_part_bytes split_total_bytes split_min_count]'
+[[ $# -eq 5 || $# -eq 9 || $# -eq 10 ]] || die 'Usage: detector.sh <transfers.tsv> <windows.tsv> <large_bytes> <repeated_bytes> <min_count> [split_windows.tsv split_part_bytes split_total_bytes split_min_count [window_evidence.tsv]]'
 transfers=$1
 windows=$2
 large=$3
@@ -34,7 +34,7 @@ inputs=("$transfers" "$windows")
 split_part=0
 split_total=0
 split_minimum=1
-if [[ $# -eq 9 ]]; then
+if [[ $# -ge 9 ]]; then
     split_windows=$6
     split_part=$7
     split_total=$8
@@ -46,15 +46,35 @@ if [[ $# -eq 9 ]]; then
     case $split_windows in /*) ;; *) split_windows=./$split_windows ;; esac
     inputs+=("$split_windows")
 fi
+evidence=""
+if [[ $# -eq 10 ]]; then
+    evidence=${10}
+    [[ -n $evidence ]] || die 'Window evidence path cannot be empty'
+    if [[ $evidence -ef $transfers || $evidence -ef $windows || $evidence -ef $split_windows ]]; then
+        die 'Window evidence would overwrite a detector input'
+    fi
+fi
 
-awk -F '\t' -v large="$large" -v repeated="$repeated" -v minimum="$minimum" \
+TRANSFER_WINDOW_EVIDENCE="$evidence" awk -F '\t' -v large="$large" -v repeated="$repeated" -v minimum="$minimum" \
     -v split_part="$split_part" -v split_total="$split_total" -v split_minimum="$split_minimum" '
-BEGIN { OFS = "\t" }
+BEGIN {
+    OFS = "\t"
+    evidence_file = ENVIRON["TRANSFER_WINDOW_EVIDENCE"]
+    if (evidence_file != "")
+        print "reason", "window_id", "transfer_id" > evidence_file
+}
 
 function fail(message) {
     print "Error: " message > "/dev/stderr"
     failed = 1
     exit 1
+}
+
+function write_evidence(reason, window, id,    window_id) {
+    if (evidence_file != "") {
+        window_id = substr(window, index(window, ":") + 1)
+        print reason, window_id, id > evidence_file
+    }
 }
 
 # Accept both LF and CRLF line endings. Skip each file header.
@@ -106,15 +126,19 @@ END {
         split(key, parts, SUBSEP)
         window = parts[1]
         id = parts[2]
-        if (window_count[window] >= minimum + 0)
+        if (window_count[window] >= minimum + 0) {
             repeated_flag[id] = 1
+            write_evidence("REPEATED_TRANSFER", window, id)
+        }
     }
     for (key in split_member) {
         split(key, parts, SUBSEP)
         window = parts[1]
         id = parts[2]
-        if (split_count[window] >= split_minimum + 0 && split_bytes[window] > split_total + 0)
+        if (split_count[window] >= split_minimum + 0 && split_bytes[window] > split_total + 0) {
             split_flag[id] = 1
+            write_evidence("SPLIT_TRANSFER", window, id)
+        }
     }
 
     print "id", "timestamp", "source", "destination", "size_bytes", "reasons"
