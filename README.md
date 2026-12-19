@@ -239,6 +239,11 @@ It opens http://127.0.0.1:8765 in the browser (Ctrl+C in the terminal stops it).
 
     bash run_tests.sh
 
+- `tests/test_named_baselines.py` (Task 1): name checks, save, replace, list, delete,
+  using a saved baseline, and stopping on an unknown or damaged one.
+- `tests/test_ui.py` (Task 8): saved runs, the timeline, downloads, saving to a folder,
+  and web addresses that try to leave the runs folder.
+
 ## Project layout
 
     input CSV/TSV

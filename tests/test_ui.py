@@ -106,6 +106,7 @@ class InterfaceTests(unittest.TestCase):
                      f"/run/{self.run_id}/meta.json", "/nothing"):
             with self.subTest(path=path), self.assertRaises(urllib.error.HTTPError) as caught:
                 self.get(path)
+            caught.exception.close()  # an unclosed error response gives a ResourceWarning
             self.assertEqual(caught.exception.code, 404)
 
 
