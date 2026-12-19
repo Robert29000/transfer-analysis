@@ -194,9 +194,6 @@ def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None,
         if investigate:
             investigate_incidents(incident_rows, records)
 
-        if investigate:
-            investigate_incidents(incident_rows, records)
-
         if output_dir is not None:
             output_dir = Path(output_dir)
             output_dir.mkdir(parents=True, exist_ok=True)
@@ -248,7 +245,7 @@ def main(argv=None):
         action="store_true",
         help="Interactively inspect detected incidents",
     )
-      parser.add_argument("--evidence-bundle", type=Path, metavar="FILE", help="Save incident evidence as JSON")
+    parser.add_argument("--evidence-bundle", type=Path, metavar="FILE", help="Save incident evidence as JSON")
 
     rerun_args = parser.add_argument_group(
         "rerun options",
@@ -276,7 +273,7 @@ def main(argv=None):
                         split_window_seconds=args.split_window_seconds)
         TOOL_WORKING_DIR.mkdir(exist_ok=True)
         report = analyze(args.input, config, {"csv": ",", "tsv": "\t", None: None}[args.delimiter], args.size_unit, args.output_dir,
-                         args.lists, args.state_file,investigate=args.investigate,, evidence_bundle=args.evidence_bundle, reset_state=args.reset_state)
+                         args.lists, args.state_file,investigate=args.investigate, evidence_bundle=args.evidence_bundle, reset_state=args.reset_state)
 
         save_rerun_options(rerun_options)
     except (OSError, ValueError, RuntimeError, csv.Error) as exc:
