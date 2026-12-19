@@ -137,8 +137,8 @@ def resolve_evidence_path(path, input_path, output_dir, lists_path, state_file):
 
 
 def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None, lists_path=None,
-            state_file=None,investigate=False, *, evidence_bundle=None, reset_state=False,
-            *, use_baseline=None, save_baseline_as=None, baseline_dir=BASELINE_DIR, runs_dir=None):
+            state_file=None, *, investigate=False, evidence_bundle=None, reset_state=False,
+            use_baseline=None, save_baseline_as=None, baseline_dir=BASELINE_DIR, runs_dir=None):
     input_path = Path(input_path).expanduser().resolve()
     if not input_path.is_file():
         raise ValueError(f"Input is not a file: {input_path}")
