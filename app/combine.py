@@ -9,9 +9,10 @@ Each RUN can be a saved run id (see .transfer-analysis/runs), a run folder or an
 - Incidents are the same when they have the same source and destination and their time
   ranges overlap (rerun/seen.py). Matches chain: if A matches B and B matches C, all
   three become one incident.
-- A combined incident covers the whole time range. Its transfers are deduplicated by
-  time, endpoints and size (row ids are not used, because they change between files),
-  its reasons and types are joined, and it keeps the highest severity.
+- A combined incident covers the whole time range. Its transfers are deduplicated between
+  runs by time, endpoints and size (row ids are not used, because they change between
+  files). Identical transfers inside one run are separate transfers, so all are kept.
+  Its reasons and types are joined, and it keeps the highest severity.
 - "Found in" lists the runs and incident ids it came from.
 """
 import argparse
@@ -35,23 +36,31 @@ def group_incidents(runs):
     return groups
 
 
-def combine_group(group):
-    incidents = [incident for _, incident in group]
-    transfers = {}
-    for incident in incidents:
+def merge_transfers(group):
+    """Transfers of all runs; identical ones count as often as in the run that has the most."""
+    by_run = {}
+    for label, incident in group:
         for transfer in incident["transfers"]:
             key = (transfer["timestamp"], transfer["source"], transfer["destination"], transfer["size_bytes"])
-            transfers.setdefault(key, transfer)
+            # Ids are unique inside a run, so they tell identical transfers apart.
+            by_run.setdefault(key, {}).setdefault(label, {})[transfer["id"]] = transfer
+    merged = [transfer for runs in by_run.values() for transfer in max(runs.values(), key=len).values()]
+    return sorted(merged, key=lambda transfer: transfer["timestamp"])
+
+
+def combine_group(group):
+    incidents = [incident for _, incident in group]
+    transfers = merge_transfers(group)
     worst = max(incidents, key=lambda incident: int(incident["severity_score"]))
     return {"source": incidents[0]["source"], "destination": incidents[0]["destination"],
             "start_time": min(incident["start_time"] for incident in incidents),
             "end_time": max(incident["end_time"] for incident in incidents),
-            "transfer_count": len(transfers), "total_bytes": sum(key[3] for key in transfers),
+            "transfer_count": len(transfers), "total_bytes": sum(transfer["size_bytes"] for transfer in transfers),
             "severity_level": worst["severity_level"], "severity_score": int(worst["severity_score"]),
             "types": sorted({kind for incident in incidents for kind in incident["types"]}),
             "reasons": sorted({reason for incident in incidents for reason in incident["reasons"]}),
             "found_in": [{"run": label, "incident_id": incident["incident_id"]} for label, incident in group],
-            "transfers": sorted(transfers.values(), key=lambda transfer: transfer["timestamp"])}
+            "transfers": transfers}
 
 
 def combine_runs(runs):

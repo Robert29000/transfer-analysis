@@ -66,6 +66,16 @@ class CombineUnitTests(unittest.TestCase):
                          [("run1", 1), ("run1", 2), ("run2", 1)])
         self.assertEqual([row["incident_id"] for row in combined], [1, 2])
 
+    def test_identical_transfers_in_one_run_are_kept(self):
+        # Three real transfers with the same time, endpoints and size; run 2 has one more.
+        first = ("run1", {}, [incident(1, 0, 0, [(1, 0, 50), (2, 0, 50), (3, 0, 50)])])
+        second = ("run2", {}, [incident(1, 0, 0, [(5, 0, 50), (6, 0, 50), (7, 0, 50), (8, 0, 50)])])
+        for runs, expected in (([first, first], (3, 150)), ([first, second], (4, 200)),
+                               ([second, first], (4, 200))):
+            joined, = combine.combine_runs(runs)
+            self.assertEqual((joined["transfer_count"], joined["total_bytes"]), expected)
+            self.assertEqual(len(joined["transfers"]), expected[0])
+
 
 class CompareCombineScenarioTests(unittest.TestCase):
     """examples/mixed_changed.csv is mixed.csv with C -> D made small and two rows added."""
