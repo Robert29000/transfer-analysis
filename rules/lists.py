@@ -64,6 +64,12 @@ def matches(entries, source, destination):
             or (source, destination) in entries["directions"])
 
 
+def matching_entries(entries, source, destination):
+    """The entries that match this pair: endpoints, and the direction or None."""
+    return {"endpoints": sorted({source, destination} & entries["endpoints"]),
+            "direction": [source, destination] if (source, destination) in entries["directions"] else None}
+
+
 def apply_lists(suspicious_rows, records, lists):
     """Return the suspicious rows after the lists are applied.
 

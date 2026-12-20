@@ -8,6 +8,7 @@ from .explanations import explain_incident
 import json
 
 from grouping.window import create_windows
+from rules.lists import BLOCKLISTED
 
 
 def read_tsv(path):
@@ -44,6 +45,8 @@ def describe_reason(code, config):
         return (f"At least {config.split_min_count} positive parts each < {format_bytes(config.split_part_bytes)} "
                 f"within {config.split_window_seconds} seconds, totaling > {format_bytes(config.split_total_bytes)}, "
                 "same directional pair")
+    if code == BLOCKLISTED:
+        return f"{BLOCKLISTED}: source, destination or direction is on the blocklist"
     return code
 
 def describe_range(config):
@@ -119,7 +122,7 @@ def describe_repeats(patterns):
 
 def build_report(input_path, stats, config, baseline, suspicious, incidents, records,
                  rerun_lines=None, repeat_patterns=(),
-                 baseline_lines=None):
+                 baseline_lines=None, lists=None):
     selected = select_incidents(incidents, config.incident_types)
     lines = ["TRANSFER ANALYSIS REPORT", f"Input: {input_path}",
              f"Total records: {stats.total}", f"Valid transfers: {stats.valid}",
@@ -165,7 +168,7 @@ def build_report(input_path, stats, config, baseline, suspicious, incidents, rec
                       f"  Cluster: {row['cluster_id'] or 'Unclustered'}",
                       f"  Cluster size: {row['cluster_size']}"])
         lines.extend(f"  Reason: {describe_reason(code, config)}" for code in row["reasons"].split(";"))
-        evidence = explain_incident(row, records, config, baseline)
+        evidence = explain_incident(row, records, config, baseline, lists)
 
         lines.append("  EVIDENCE AND BASELINE COMPARISON:")
         lines.extend(

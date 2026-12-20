@@ -7,7 +7,7 @@ from dataclasses import asdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from rules.lists import BLOCKLISTED
+from rules.lists import BLOCKLISTED, matching_entries
 
 
 def collect_windows(trace_path, records_by_id, reasons_by_id):
@@ -51,11 +51,7 @@ def build_evidence_bundle(input_path, config, records, suspicious, incidents, tr
                     "types": row["types"].split(";"), "reasons": reasons,
                     "transfer_ids": ids, "window_ids": sorted(window_ids)}
         if BLOCKLISTED in reasons:
-            blocklist = lists["blocklist"]
-            evidence["blocklist_matches"] = {
-                "endpoints": sorted({source, destination} & blocklist["endpoints"]),
-                "direction": [source, destination] if (source, destination) in blocklist["directions"] else None,
-            }
+            evidence["blocklist_matches"] = matching_entries(lists["blocklist"], source, destination)
         incident_evidence.append(evidence)
 
     included_ids = set(reasons_by_id)

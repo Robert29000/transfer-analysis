@@ -4,6 +4,7 @@
 from collections import defaultdict
 
 from grouping.window import create_windows
+from rules.lists import BLOCKLISTED, matching_entries
 
 
 def _get_incident_ids(incident):
@@ -74,7 +75,7 @@ def _window_evidence(records, incident_ids, window_seconds, reason,
     return evidence
 
 
-def explain_incident(incident, records, config, baseline_rows=None):
+def explain_incident(incident, records, config, baseline_rows=None, lists=None):
     """Explain each rule match with observed values and configured thresholds."""
     incident_ids = _get_incident_ids(incident)
     transfers = [
@@ -132,6 +133,26 @@ def explain_incident(incident, records, config, baseline_rows=None):
                     reason, config
                 ),
             })
+
+        elif reason == BLOCKLISTED:
+            explanation = {
+                "reason": reason,
+                "rule": "Source, destination or exact direction is on the "
+                        "blocklist; flagged at any size",
+                "observed_transfers": [
+                    {
+                        "transfer_id": record["id"],
+                        "size_bytes": record["size_bytes"],
+                    }
+                    for record in transfers
+                ],
+            }
+            if lists is not None:
+                explanation["blocklist_matches"] = matching_entries(
+                    lists["blocklist"], incident["source"],
+                    incident["destination"]
+                )
+            explanations.append(explanation)
 
     result = {
         "explanations": explanations,

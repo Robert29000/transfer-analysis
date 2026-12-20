@@ -80,6 +80,7 @@ class ListsTests(unittest.TestCase):
                     report = analyze(ROOT / "examples" / "mixed.csv", Config(incident_types=types),
                                      output_dir=tmp, lists_path=lists)
                     self.assertEqual("Incident 2: A -> C" in report, shown)
+                    self.assertEqual('"blocklist_matches"' in report, shown)
                     exported = json.loads((Path(tmp) / "incidents.json").read_text())["incidents"]
                     blocked = [i for i in exported if (i["source"], i["destination"]) == ("A", "C")]
                     self.assertEqual([i["types"] for i in blocked], [["blocklisted"]] if shown else [])

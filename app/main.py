@@ -204,7 +204,7 @@ def analyze(input_path, config, delimiter=None, size_unit=None, output_dir=None,
         baseline_lines = (named_baselines.describe_used(use_baseline, used_baseline)
                           if used_baseline is not None else None)
         report = build_report(input_path, stats, config, read_tsv(baseline), suspicious_rows, reported_rows, records,
-                              rerun_lines, repeat_patterns, baseline_lines)
+                              rerun_lines, repeat_patterns, baseline_lines, lists)
 
         if investigate:
             investigate_incidents(incident_rows, records)

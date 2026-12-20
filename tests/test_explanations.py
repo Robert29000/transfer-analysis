@@ -92,6 +92,30 @@ class ExplanationTests(unittest.TestCase):
             240,
         )
 
+    def test_blocklist_explanation(self):
+        incident = {
+            "transfer_ids": "1,2",
+            "reasons": "LARGE_TRANSFER;BLOCKLISTED",
+            "source": "A",
+            "destination": "B",
+        }
+        lists = {"blocklist": {"endpoints": {"B", "X"},
+                               "directions": {("A", "B")}}}
+
+        result = explain_incident(
+            incident, self.records, self.config, lists=lists
+        )
+        large, blocked = result["explanations"]
+
+        self.assertEqual(large["reason"], "LARGE_TRANSFER")
+        self.assertEqual(blocked["reason"], "BLOCKLISTED")
+        self.assertEqual(blocked["blocklist_matches"],
+                         {"endpoints": ["B"], "direction": ["A", "B"]})
+        self.assertEqual(
+            [row["transfer_id"] for row in blocked["observed_transfers"]],
+            [1, 2],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
