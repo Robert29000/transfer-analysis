@@ -69,8 +69,8 @@ def investigate_incidents(incidents, records, input_fn=input, output_fn=print):
         output_fn(f"Total bytes: {incident.get('total_bytes', '?')}")
         output_fn(f"Reasons: {incident.get('reasons', 'Unknown')}")
 
-        if "severity" in incident:
-            output_fn(f"Severity: {incident['severity']}")
+        if "severity_level" in incident:
+            output_fn(f"Severity: {incident['severity_level']}")
 
         if "severity_score" in incident:
             output_fn(f"Severity score: {incident['severity_score']}")

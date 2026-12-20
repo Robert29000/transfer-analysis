@@ -16,6 +16,7 @@ class InvestigationTests(unittest.TestCase):
             "total_bytes": "5000",
             "reasons": "LARGE_TRANSFER",
             "transfer_ids": "10,11",
+            "severity_level": "MEDIUM",
             "severity_score": "38",
         }]
 
@@ -52,6 +53,8 @@ class InvestigationTests(unittest.TestCase):
         self.assertIn("INCIDENT DETAILS", result)
         self.assertIn("192.0.2.1", result)
         self.assertIn("Duration: 100 seconds", result)
+        self.assertIn("Severity: MEDIUM", result)
+        self.assertIn("Severity score: 38", result)
         self.assertIn("Transfer 10", result)
         self.assertIn("Transfer 11", result)
 
