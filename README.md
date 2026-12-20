@@ -62,6 +62,7 @@ Short summary only:
     --size-unit UNIT        unit for sizes without a unit (B, KB, MB, GB, TB, KIB, MIB, GIB, TIB)
     --output-dir DIR        save all intermediate TSV files, report.txt and incidents.json
     --evidence-bundle FILE  save the supporting transfers and detector windows as JSON
+    --investigate           choose incidents and see their details before the report (Task 4)
     --lists FILE            JSON file with an allowlist and a blocklist (see below)
     --state-file FILE       where reported incidents are kept between runs;
                             default .transfer-analysis/seen_incidents.json
@@ -246,6 +247,43 @@ it with some rows changed:
 - It compares the full incident list in `incidents.json`, so incidents skipped by the
   rerun state are still compared.
 
+## Task 3: why an incident was flagged
+
+Every incident in the report has an `EVIDENCE AND BASELINE COMPARISON` part in JSON.
+No option is needed:
+
+    bash analyze.sh examples/mixed.csv
+    bash analyze.sh examples/mixed.csv --reset-state --lists examples/lists.json
+
+`explanations` has one entry for each reason, with the rule and the values that matched it:
+
+| Reason | What is shown |
+|---|---|
+| `LARGE_TRANSFER` | the size threshold and each transfer that reached it |
+| `REPEATED_TRANSFER` | the size, count and time limits, and the windows that met them |
+| `SPLIT_TRANSFER` | the part size, count, total and time limits, and the windows that met them |
+| `BLOCKLISTED` | the flagged transfers and the blocklist entries that matched (`blocklist_matches`) |
+
+- `baseline_comparison` shows the baseline values of the same directional pair (count,
+  total, mean, median, min, max, transfers per hour) next to the incident. They are
+  context only: detection uses the thresholds, not the baseline.
+- With `--baseline NAME` the values come from that saved baseline. If it does not have
+  the pair, `pair_baseline` is left out.
+- The report explains only new and updated incidents (see Task 10). Use `--reset-state`
+  to see all of them again.
+
+## Task 4: investigation mode
+
+    bash analyze.sh examples/transfers_sample.csv --investigate
+
+The tool lists the incidents and asks for a number. It then prints the details of that
+incident: endpoints, start and end time (Unix seconds), duration, transfer count, total
+bytes, reasons, severity level and score, and every transfer in it. Choose another number
+to continue, or `q` to leave; the normal report is printed after that.
+
+The list holds every incident detected in the file, including ones already reported or
+hidden by `--types`.
+
 ## Task 7: combine several runs
 
 Merge the results of two or more runs into one report without duplicate incidents:
@@ -320,6 +358,8 @@ Test it the way the task says, on a copy of a file:
 
 - `tests/test_named_baselines.py` (Task 1): name checks, save, replace, list, delete,
   using a saved baseline, and stopping on an unknown or damaged one.
+- `tests/test_explanations.py` (Task 3): the thresholds and matching values shown for each reason.
+- `tests/test_investigation.py` (Task 4): choosing an incident, its details, and wrong input.
 - `tests/test_ui.py` (Task 8): saved runs, the timeline, downloads, saving to a folder,
   and web addresses that try to leave the runs folder.
 - `tests/test_samples.py` (Task 9): scenario tests on the stored samples: baseline values
@@ -348,7 +388,8 @@ Test it the way the task says, on a copy of a file:
     baselines/  named baselines: save, choose, list, delete (Task 1)
     history/    saved runs (Task 8)
     app/        command line (main.py), report (reporter.py), interface (ui.py),
-                run comparison (compare.py, Task 2), combined report (combine.py, Task 7)
+                run comparison (compare.py, Task 2), combined report (combine.py, Task 7),
+                explanations (explanations.py, Task 3), investigation mode (investigation.py, Task 4)
 
 - `analyze.sh` is the shell entry point; `app/main.py` is the Python entry point;
   `ui.sh` (`app/ui.py`) opens the interface.
