@@ -3,6 +3,19 @@
 A command-line tool written in Python and Bash. Python reads the input
 and prints the report; Bash and awk do the counting.
 
+## About
+
+Transfer Analysis is an analyzer for network transfer logs. Its purpose is to
+detect possible data theft from company servers or an internal network.
+
+It looks for three patterns: large single transfers, repeated transfers within
+a sliding time window, and large transfers split into small parts. Related
+transfers are grouped into incidents. Each incident is compared with a baseline
+of normal behavior, given a severity and explained.
+
+The tool does not prove a breach: legitimate activity, such as backups, can
+match the same patterns. A security analyst makes the final decision.
+
 ## Requirements
 
 - Python 3.9 or newer (standard library only, nothing to install)
